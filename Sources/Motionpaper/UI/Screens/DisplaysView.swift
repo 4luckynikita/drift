@@ -116,7 +116,7 @@ private struct DisplayCard: View {
     var body: some View {
         GlassPanel {
             HStack(alignment: .top, spacing: 20) {
-                WallpaperArtwork(item: selected, isPaused: model.state.preferences.isPaused)
+                WallpaperArtwork(item: selected, isPaused: true)
                     .aspectRatio(display.frame.width / max(display.frame.height, 1), contentMode: .fit)
                     .frame(width: 250, height: 160)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -168,7 +168,10 @@ private struct DisplayCard: View {
                         Text("Focal point").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         FocalPointControl(
                             point: assignment.focalPoint,
-                            onChange: { model.setFocalPoint($0, displayID: display.id) }
+                            onChange: {
+                                model.setFocalPoint($0, displayID: display.id, persistChange: false)
+                            },
+                            onCommit: { model.setFocalPoint($0, displayID: display.id) }
                         )
                         .frame(height: 42)
                     }
@@ -182,6 +185,7 @@ private struct DisplayCard: View {
 private struct FocalPointControl: View {
     let point: NormalizedPoint
     let onChange: (NormalizedPoint) -> Void
+    let onCommit: (NormalizedPoint) -> Void
 
     var body: some View {
         GeometryReader { proxy in
@@ -205,16 +209,64 @@ private struct FocalPointControl: View {
             }
             .contentShape(Rectangle())
             .gesture(
-                DragGesture(minimumDistance: 0).onChanged { value in
-                    onChange(
-                        NormalizedPoint(
-                            x: value.location.x / max(proxy.size.width, 1),
-                            y: value.location.y / max(proxy.size.height, 1)
-                        ))
-                })
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        onChange(normalizedPoint(for: value.location, in: proxy.size))
+                    }
+                    .onEnded { value in
+                        onCommit(normalizedPoint(for: value.location, in: proxy.size))
+                    }
+            )
         }
         .accessibilityElement()
         .accessibilityLabel("Wallpaper focal point")
         .accessibilityValue("\(Int(point.x * 100)) percent from left, \(Int(point.y * 100)) percent from top")
+        .accessibilityAdjustableAction { direction in
+            let step = 0.1
+            switch direction {
+            case .increment:
+                onCommit(NormalizedPoint(x: point.x + step, y: point.y + step))
+            case .decrement:
+                onCommit(NormalizedPoint(x: point.x - step, y: point.y - step))
+            @unknown default:
+                break
+            }
+        }
+        .accessibilityAction(named: "Move left") {
+            onCommit(NormalizedPoint(x: point.x - 0.1, y: point.y))
+        }
+        .accessibilityAction(named: "Move right") {
+            onCommit(NormalizedPoint(x: point.x + 0.1, y: point.y))
+        }
+        .accessibilityAction(named: "Move up") {
+            onCommit(NormalizedPoint(x: point.x, y: point.y - 0.1))
+        }
+        .accessibilityAction(named: "Move down") {
+            onCommit(NormalizedPoint(x: point.x, y: point.y + 0.1))
+        }
+        .focusable()
+        .onKeyPress(.leftArrow) {
+            onCommit(NormalizedPoint(x: point.x - 0.05, y: point.y))
+            return .handled
+        }
+        .onKeyPress(.rightArrow) {
+            onCommit(NormalizedPoint(x: point.x + 0.05, y: point.y))
+            return .handled
+        }
+        .onKeyPress(.upArrow) {
+            onCommit(NormalizedPoint(x: point.x, y: point.y - 0.05))
+            return .handled
+        }
+        .onKeyPress(.downArrow) {
+            onCommit(NormalizedPoint(x: point.x, y: point.y + 0.05))
+            return .handled
+        }
+    }
+
+    private func normalizedPoint(for location: CGPoint, in size: CGSize) -> NormalizedPoint {
+        NormalizedPoint(
+            x: location.x / max(size.width, 1),
+            y: location.y / max(size.height, 1)
+        )
     }
 }

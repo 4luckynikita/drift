@@ -56,24 +56,45 @@ final class AppModel: ObservableObject {
     let lockScreenManager = LockScreenManager()
     private let store: StateStore
     private let coordinator: WallpaperCoordinator
+    private var persistenceIsReadOnly = false
+    private var importQueue: [ImportRequest] = []
 
-    init(store: StateStore = StateStore()) {
+    init(store: StateStore = StateStore(), initialPlaybackStatus: PlaybackStatus = .stopped) {
         self.store = store
         self.coordinator = WallpaperCoordinator()
+        self.playbackStatus = initialPlaybackStatus
         do {
             self.state = try store.load()
-        } catch {
+        } catch let error as StateStore.StoreError {
             self.state = PersistedState()
+            self.persistenceIsReadOnly = true
             self.notice = AppNotice(
                 kind: .warning,
-                title: "Settings were safely reset",
+                title: "Settings need a newer Motionpaper",
                 message:
-                    "Motionpaper preserved the unreadable settings file for diagnostics. \(error.localizedDescription)"
+                    "This version will not overwrite them. Changes made in this session will not be saved. \(error.localizedDescription)"
+            )
+        } catch {
+            self.state = PersistedState()
+            self.persistenceIsReadOnly = FileManager.default.fileExists(atPath: store.stateURL.path)
+            self.notice = AppNotice(
+                kind: .warning,
+                title: persistenceIsReadOnly ? "Settings could not be repaired" : "Settings were safely reset",
+                message: persistenceIsReadOnly
+                    ? "Motionpaper will not overwrite the unreadable file. Changes made in this session will not be saved. \(error.localizedDescription)"
+                    : "Motionpaper moved the unreadable settings file aside for diagnostics. \(error.localizedDescription)"
             )
         }
 
         coordinator.onDisplaysChanged = { [weak self] displays in self?.displays = displays }
         coordinator.onStatusChanged = { [weak self] status in self?.playbackStatus = status }
+        coordinator.onPlaybackFailure = { [weak self] message in
+            self?.notice = AppNotice(
+                kind: .error,
+                title: "Wallpaper could not be prepared",
+                message: "The previous wallpaper remains visible. \(message)"
+            )
+        }
     }
 
     var wallpapers: [WallpaperItem] { state.allWallpapers }
@@ -92,6 +113,7 @@ final class AppModel: ObservableObject {
         }
         coordinator.start(with: state, activateWallpaper: state.didCompleteOnboarding)
         lockScreenManager.refreshStatus()
+        synchronizeLockScreenIfInstalled()
     }
 
     func stop() {
@@ -119,85 +141,57 @@ final class AppModel: ObservableObject {
 
     func importURLs(_ urls: [URL], andApply: Bool = true) {
         guard !urls.isEmpty else { return }
+        importQueue.append(ImportRequest(urls: urls, andApply: andApply))
+        guard !isImporting else { return }
         isImporting = true
         Task {
-            var added: [WallpaperItem] = []
-            var failures: [String] = []
-            for url in urls {
-                do {
-                    let inspected = try await VideoInspector.inspect(url)
-                    let duplicate = state.importedWallpapers.first { item in
-                        guard case .video(let reference) = item.source else { return false }
-                        return URL(fileURLWithPath: reference.originalPath).standardizedFileURL
-                            == url.standardizedFileURL
-                    }
-                    if let duplicate {
-                        added.append(duplicate)
-                        continue
-                    }
-                    added.append(
-                        WallpaperItem(
-                            title: url.deletingPathExtension().lastPathComponent,
-                            source: .video(
-                                VideoReference(
-                                    bookmark: BookmarkAccess.makeBookmark(for: url),
-                                    originalPath: url.path
-                                )),
-                            metadata: inspected.metadata
-                        ))
-                } catch {
-                    failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
-                }
-            }
-            for item in added where !state.importedWallpapers.contains(where: { $0.id == item.id }) {
-                state.importedWallpapers.insert(item, at: 0)
+            while !importQueue.isEmpty {
+                let request = importQueue.removeFirst()
+                await processImport(request)
             }
             isImporting = false
-            if andApply, let first = added.first {
-                setWallpaper(first)
-            } else {
-                persist()
-            }
-            if !failures.isEmpty {
-                notice = AppNotice(
-                    kind: .error,
-                    title: failures.count == 1 ? "Video not added" : "Some videos were not added",
-                    message: failures.joined(separator: "\n")
-                )
-            }
         }
     }
 
     func setWallpaper(_ item: WallpaperItem, displayID: String? = nil) {
         selectedWallpaperID = item.id
+        let updatesAllDisplays = displayID == nil || state.preferences.linkDisplays
         if let displayID, !state.preferences.linkDisplays {
             var assignment = state.displayAssignments[displayID] ?? state.globalAssignment
             assignment.wallpaperID = item.id
             state.displayAssignments[displayID] = assignment
         } else {
             state.globalAssignment.wallpaperID = item.id
+            if !state.preferences.linkDisplays {
+                let knownDisplayIDs = Set(state.displayAssignments.keys).union(displays.map(\.id))
+                for displayID in knownDisplayIDs {
+                    var assignment = state.displayAssignments[displayID] ?? state.globalAssignment
+                    assignment.wallpaperID = item.id
+                    state.displayAssignments[displayID] = assignment
+                }
+            }
         }
         state.didCompleteOnboarding = true
         persistAndApply()
-        synchronizeLockScreenIfInstalled()
+        if updatesAllDisplays { synchronizeLockScreenIfInstalled() }
     }
 
     func setPaused(_ paused: Bool) {
         state.preferences.isPaused = paused
         persist()
-        coordinator.apply(state: state)
+        coordinator.update(state: state)
     }
 
     func togglePause() { setPaused(!state.preferences.isPaused) }
 
     func setEnergyProfile(_ profile: EnergyProfile) {
         state.preferences.energyProfile = profile
-        persistAndApply()
+        persistAndUpdate()
     }
 
     func setPlaybackSpeed(_ speed: Double) {
         state.preferences.playbackSpeed = speed
-        persistAndApply()
+        persistAndUpdate()
     }
 
     func setLinkDisplays(_ linked: Bool) {
@@ -213,10 +207,14 @@ final class AppModel: ObservableObject {
         } else {
             state.globalAssignment.scaleMode = mode
         }
-        persistAndApply()
+        persistAndUpdate(reconfigureWindows: true)
     }
 
-    func setFocalPoint(_ point: NormalizedPoint, displayID: String? = nil) {
+    func setFocalPoint(
+        _ point: NormalizedPoint,
+        displayID: String? = nil,
+        persistChange: Bool = true
+    ) {
         if let displayID, !state.preferences.linkDisplays {
             var assignment = state.displayAssignments[displayID] ?? state.globalAssignment
             assignment.focalPoint = point
@@ -224,12 +222,16 @@ final class AppModel: ObservableObject {
         } else {
             state.globalAssignment.focalPoint = point
         }
-        persistAndApply()
+        if persistChange {
+            persistAndUpdate(reconfigureWindows: true)
+        } else {
+            coordinator.update(state: state, reconfigureWindows: true)
+        }
     }
 
     func setHonorReduceMotion(_ enabled: Bool) {
         state.preferences.honorReduceMotion = enabled
-        persistAndApply()
+        persistAndUpdate()
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -255,12 +257,13 @@ final class AppModel: ObservableObject {
     func remove(_ item: WallpaperItem) {
         guard !item.isBuiltIn else { return }
         state.importedWallpapers.removeAll { $0.id == item.id }
-        state.displayAssignments = state.displayAssignments.mapValues { assignment in
-            assignment.wallpaperID == item.id ? state.globalAssignment : assignment
-        }
         if state.globalAssignment.wallpaperID == item.id {
             state.globalAssignment.wallpaperID = WallpaperItem.auroraID
         }
+        state.displayAssignments = state.displayAssignments.mapValues { assignment in
+            assignment.wallpaperID == item.id ? state.globalAssignment : assignment
+        }
+        coordinator.invalidateSource(id: item.id)
         Task { await ThumbnailService.shared.evict(item.id) }
         persistAndApply()
         synchronizeLockScreenIfInstalled()
@@ -268,13 +271,14 @@ final class AppModel: ObservableObject {
 
     func reveal(_ item: WallpaperItem) {
         guard case .video(let reference) = item.source else { return }
-        let url = BookmarkAccess.resolve(reference).url
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        let access = BookmarkAccess.resolve(reference)
+        NSWorkspace.shared.activateFileViewerSelecting([access.url])
+        withExtendedLifetime(access) {}
     }
 
     func locate(_ item: WallpaperItem) {
         guard !item.isBuiltIn,
-            let index = state.importedWallpapers.firstIndex(where: { $0.id == item.id })
+            state.importedWallpapers.contains(where: { $0.id == item.id })
         else { return }
         let panel = NSOpenPanel()
         panel.title = "Locate \(item.title)"
@@ -284,13 +288,19 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 let inspected = try await VideoInspector.inspect(url)
-                state.importedWallpapers[index].source = .video(
+                guard let currentIndex = state.importedWallpapers.firstIndex(where: { $0.id == item.id }) else {
+                    return
+                }
+                state.importedWallpapers[currentIndex].source = .video(
                     VideoReference(
                         bookmark: BookmarkAccess.makeBookmark(for: url),
                         originalPath: url.path
                     ))
-                state.importedWallpapers[index].metadata = inspected.metadata
+                state.importedWallpapers[currentIndex].metadata = inspected.metadata
+                coordinator.invalidateSource(id: item.id)
+                await ThumbnailService.shared.evict(item.id)
                 persistAndApply()
+                synchronizeLockScreenIfInstalled()
             } catch {
                 notice = AppNotice(kind: .error, title: "That file cannot be used", message: error.localizedDescription)
             }
@@ -310,14 +320,35 @@ final class AppModel: ObservableObject {
     func installLockScreenCompanion() {
         do {
             try lockScreenManager.install()
-            try lockScreenManager.synchronize(item: currentWallpaper)
-            notice = AppNotice(
-                kind: .info,
-                title: "Companion installed",
-                message:
-                    "Select Motionpaper in Wallpaper settings, then lock your Mac to test it. Lid-wake remains untested on this macOS build."
-            )
             lockScreenManager.openSystemSettings()
+            guard !persistenceIsReadOnly else {
+                notice = AppNotice(
+                    kind: .warning,
+                    title: "Companion installed without changing media",
+                    message:
+                        "These settings belong to a newer Motionpaper version, so its staged Lock Screen media was left untouched."
+                )
+                return
+            }
+            let item = currentWallpaper
+            Task {
+                do {
+                    guard try await lockScreenManager.synchronize(item: item) else { return }
+                    notice = AppNotice(
+                        kind: .info,
+                        title: "Companion installed",
+                        message:
+                            "Select Motionpaper in Wallpaper settings, then lock your Mac to test it. Lid-wake remains untested on this macOS build."
+                    )
+                } catch {
+                    notice = AppNotice(
+                        kind: .warning,
+                        title: "Companion installed with fallback",
+                        message:
+                            "The screen saver is installed, but its video could not be staged. It will show the built-in animation. \(error.localizedDescription)"
+                    )
+                }
+            }
         } catch {
             notice = AppNotice(kind: .error, title: "Installation failed", message: error.localizedDescription)
         }
@@ -326,6 +357,12 @@ final class AppModel: ObservableObject {
     func uninstallLockScreenCompanion() {
         do {
             try lockScreenManager.uninstall()
+            notice = AppNotice(
+                kind: .info,
+                title: "Companion removed",
+                message: "Choose another screen saver in Wallpaper settings if Motionpaper was still selected."
+            )
+            lockScreenManager.openSystemSettings()
         } catch {
             notice = AppNotice(kind: .error, title: "Uninstall failed", message: error.localizedDescription)
         }
@@ -336,6 +373,7 @@ final class AppModel: ObservableObject {
     }
 
     private func persist() {
+        guard !persistenceIsReadOnly else { return }
         do {
             try store.save(state)
         } catch {
@@ -345,19 +383,86 @@ final class AppModel: ObservableObject {
 
     private func persistAndApply() {
         persist()
-        coordinator.apply(state: state)
+        if state.didCompleteOnboarding {
+            coordinator.apply(state: state)
+        } else {
+            coordinator.update(state: state)
+        }
+    }
+
+    private func persistAndUpdate(reconfigureWindows: Bool = false) {
+        persist()
+        coordinator.update(state: state, reconfigureWindows: reconfigureWindows)
     }
 
     private func synchronizeLockScreenIfInstalled() {
-        guard lockScreenManager.isInstalled else { return }
-        do {
-            try lockScreenManager.synchronize(item: currentWallpaper)
-        } catch {
+        guard !persistenceIsReadOnly, lockScreenManager.isInstalled else { return }
+        let item = currentWallpaper
+        Task {
+            do {
+                guard try await lockScreenManager.synchronize(item: item) else { return }
+            } catch {
+                notice = AppNotice(
+                    kind: .warning,
+                    title: "Lock Screen copy is out of date",
+                    message: error.localizedDescription
+                )
+            }
+        }
+    }
+
+    private func processImport(_ request: ImportRequest) async {
+        var proposed: [WallpaperItem] = []
+        var failures: [String] = []
+        for url in request.urls {
+            do {
+                let inspected = try await VideoInspector.inspect(url)
+                proposed.append(
+                    WallpaperItem(
+                        title: url.deletingPathExtension().lastPathComponent,
+                        source: .video(
+                            VideoReference(
+                                bookmark: BookmarkAccess.makeBookmark(for: url),
+                                originalPath: url.path
+                            )),
+                        metadata: inspected.metadata
+                    ))
+            } catch {
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+
+        var committed: [WallpaperItem] = []
+        for item in proposed {
+            guard case .video(let proposedReference) = item.source else { continue }
+            let proposedURL = URL(fileURLWithPath: proposedReference.originalPath).standardizedFileURL
+            if let duplicate = (state.importedWallpapers + committed).first(where: { existing in
+                guard case .video(let reference) = existing.source else { return false }
+                return URL(fileURLWithPath: reference.originalPath).standardizedFileURL == proposedURL
+            }) {
+                committed.append(duplicate)
+            } else {
+                state.importedWallpapers.insert(item, at: 0)
+                committed.append(item)
+            }
+        }
+
+        if request.andApply, let first = committed.first {
+            setWallpaper(first)
+        } else {
+            persist()
+        }
+        if !failures.isEmpty {
             notice = AppNotice(
-                kind: .warning,
-                title: "Lock Screen copy is out of date",
-                message: error.localizedDescription
+                kind: .error,
+                title: failures.count == 1 ? "Video not added" : "Some videos were not added",
+                message: failures.joined(separator: "\n")
             )
         }
     }
+}
+
+private struct ImportRequest {
+    let urls: [URL]
+    let andApply: Bool
 }

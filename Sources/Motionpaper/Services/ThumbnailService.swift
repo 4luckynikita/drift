@@ -10,7 +10,9 @@ actor ThumbnailService {
     func image(for item: WallpaperItem) async -> NSImage? {
         if let cached = memory[item.id] { return cached }
         guard case .video(let reference) = item.source else { return nil }
-        let url = BookmarkAccess.resolve(reference).url
+        let access = BookmarkAccess.resolve(reference)
+        defer { withExtendedLifetime(access) {} }
+        let url = access.url
         let asset = AVURLAsset(url: url)
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
@@ -21,7 +23,7 @@ actor ThumbnailService {
             memory[item.id] = image
             return image
         } catch {
-            DiagnosticsLog.shared.record("warning", "Thumbnail generation failed: \(error.localizedDescription)")
+            DiagnosticsLog.shared.record("warning", "Thumbnail generation failed")
             return nil
         }
     }

@@ -237,6 +237,70 @@ public struct PersistedState: Codable, Equatable, Sendable {
     public func wallpaper(id: UUID) -> WallpaperItem? {
         allWallpapers.first { $0.id == id }
     }
+
+    /// Repairs user-editable or older JSON without discarding the whole library.
+    /// Codable initializers do not re-run value-clamping initializers, so this is
+    /// also the trust boundary for persisted numeric and referential values.
+    public func repaired() -> PersistedState {
+        var result = self
+        result.schemaVersion = Self.currentSchemaVersion
+
+        var seen = Set(WallpaperItem.builtIns.map(\.id))
+        result.importedWallpapers = importedWallpapers.compactMap { item in
+            guard !seen.contains(item.id), case .video = item.source else { return nil }
+            seen.insert(item.id)
+            var repaired = item
+            repaired.metadata = item.metadata?.repaired()
+            return repaired
+        }
+
+        let validIDs = Set(result.allWallpapers.map(\.id))
+        if !validIDs.contains(result.globalAssignment.wallpaperID) {
+            result.globalAssignment.wallpaperID = WallpaperItem.auroraID
+        }
+        result.globalAssignment = result.globalAssignment.repaired()
+        result.displayAssignments = result.displayAssignments.mapValues { assignment in
+            var repaired = assignment.repaired()
+            if !validIDs.contains(repaired.wallpaperID) {
+                repaired.wallpaperID = result.globalAssignment.wallpaperID
+            }
+            return repaired
+        }
+        result.preferences.playbackSpeed = min(max(result.preferences.playbackSpeed, 0.5), 2)
+        return result
+    }
+}
+
+private extension VideoMetadata {
+    func repaired() -> VideoMetadata {
+        var result = self
+        let maximumReasonableDuration = 315_576_000.0  // Ten years.
+        result.duration =
+            duration.isFinite && (0...maximumReasonableDuration).contains(duration) ? duration : 0
+        result.width = min(max(width, 0), 1_000_000)
+        result.height = min(max(height, 0), 1_000_000)
+        result.nominalFrameRate =
+            nominalFrameRate.isFinite && (0...1_000).contains(nominalFrameRate) ? nominalFrameRate : 0
+        result.fileSize = max(fileSize, 0)
+        let trimmedCodec = codec.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.codec = trimmedCodec.isEmpty ? "Unknown" : String(trimmedCodec.prefix(64))
+        return result
+    }
+}
+
+private extension DisplayAssignment {
+    func repaired() -> DisplayAssignment {
+        var result = self
+        result.focalPoint = NormalizedPoint(x: focalPoint.x, y: focalPoint.y)
+        let candidate = fitBackgroundHex.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let isHex =
+            candidate.count == 6
+            && candidate.unicodeScalars.allSatisfy {
+                CharacterSet(charactersIn: "0123456789ABCDEF").contains($0)
+            }
+        result.fitBackgroundHex = isHex ? candidate : "090A12"
+        return result
+    }
 }
 
 public enum PlaybackStatus: Equatable, Sendable {

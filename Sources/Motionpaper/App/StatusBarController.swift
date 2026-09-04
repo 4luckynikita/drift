@@ -1,10 +1,13 @@
 import AppKit
+import Combine
+import MotionpaperCore
 import SwiftUI
 
 @MainActor
 final class StatusBarController: NSObject {
     private let item: NSStatusItem
     private let popover = NSPopover()
+    private var statusObservation: AnyCancellable?
 
     init(
         model: AppModel,
@@ -35,6 +38,23 @@ final class StatusBarController: NSObject {
                 closePopover: { [weak popover] in popover?.performClose(nil) }
             )
         )
+        statusObservation = model.$notice.combineLatest(model.$playbackStatus).sink {
+            [weak button = item.button] notice, status in
+            let symbol: String
+            if let notice {
+                switch notice.kind {
+                case .info: symbol = "info.circle.fill"
+                case .warning, .error: symbol = "exclamationmark.triangle.fill"
+                }
+                button?.toolTip = "Motionpaper — \(notice.title)"
+            } else {
+                symbol = status.isFailure ? "exclamationmark.triangle.fill" : "wave.3.right.circle.fill"
+                button?.toolTip = "Motionpaper — \(status.label)"
+            }
+            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Motionpaper")
+            image?.isTemplate = true
+            button?.image = image
+        }
     }
 
     @objc private func togglePopover(_ sender: Any?) {
@@ -45,5 +65,12 @@ final class StatusBarController: NSObject {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
+    }
+}
+
+private extension PlaybackStatus {
+    var isFailure: Bool {
+        if case .failed = self { return true }
+        return false
     }
 }

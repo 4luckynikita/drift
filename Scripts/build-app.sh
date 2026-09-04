@@ -5,7 +5,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-DEVELOPER_DIRECTORY="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+    DEVELOPER_DIRECTORY="${DEVELOPER_DIR}"
+elif [[ -x /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift ]]; then
+    DEVELOPER_DIRECTORY="/Applications/Xcode.app/Contents/Developer"
+else
+    DEVELOPER_DIRECTORY="$(/usr/bin/xcode-select -p)"
+fi
 if [[ ! -x "${DEVELOPER_DIRECTORY}/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" ]]; then
     printf 'error: a full Xcode toolchain was not found at %s\n' "${DEVELOPER_DIRECTORY}" >&2
     printf 'Set DEVELOPER_DIR to an Xcode Developer directory and try again.\n' >&2
@@ -24,6 +30,7 @@ RELEASE_DIRECTORY="${BUILD_ROOT}/Release"
 APP_PATH="${RELEASE_DIRECTORY}/Motionpaper.app"
 SCRATCH_ROOT="${REPOSITORY_ROOT}/.build/motionpaper"
 INFO_PLIST_SOURCE="${REPOSITORY_ROOT}/Resources/Info.plist"
+LICENSE_SOURCE="${REPOSITORY_ROOT}/LICENSE"
 
 missing_paths=()
 for required_path in \
@@ -31,7 +38,8 @@ for required_path in \
     "${REPOSITORY_ROOT}/Sources/Motionpaper" \
     "${REPOSITORY_ROOT}/Sources/MotionpaperCore" \
     "${REPOSITORY_ROOT}/Tests/MotionpaperCoreTests" \
-    "${INFO_PLIST_SOURCE}"; do
+    "${INFO_PLIST_SOURCE}" \
+    "${LICENSE_SOURCE}"; do
     if [[ ! -e "${required_path}" ]]; then
         missing_paths+=("${required_path}")
     fi
@@ -133,6 +141,7 @@ CONTENTS_DIRECTORY="${STAGED_APP}/Contents"
 /bin/chmod 0755 "${CONTENTS_DIRECTORY}/MacOS/Motionpaper"
 
 /bin/cp "${INFO_PLIST_SOURCE}" "${CONTENTS_DIRECTORY}/Info.plist"
+/bin/cp "${LICENSE_SOURCE}" "${CONTENTS_DIRECTORY}/Resources/LICENSE.txt"
 "${PLIST_BUDDY}" -c "Set :CFBundleShortVersionString ${VERSION}" "${CONTENTS_DIRECTORY}/Info.plist"
 "${PLIST_BUDDY}" -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${CONTENTS_DIRECTORY}/Info.plist"
 printf 'APPL????' > "${CONTENTS_DIRECTORY}/PkgInfo"

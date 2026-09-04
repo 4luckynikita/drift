@@ -2,6 +2,9 @@
 
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
+#import <pwd.h>
+#import <string.h>
+#import <unistd.h>
 
 static NSString * const MotionpaperVideoRelativePath =
     @"Library/Application Support/Motionpaper/Lock Screen/current.mov";
@@ -15,6 +18,7 @@ static NSString * const MotionpaperVideoRelativePath =
 @property(nonatomic, strong, nullable) AVQueuePlayer *player;
 @property(nonatomic, strong, nullable) AVPlayerLooper *playerLooper;
 @property(nonatomic, strong, nullable) id playbackFailureObserver;
+@property(nonatomic, strong, nullable) NSDate *nextVideoRetryDate;
 @property(nonatomic) NSUInteger playbackGeneration;
 @property(nonatomic) BOOL wantsPlayback;
 
@@ -103,6 +107,12 @@ static NSString * const MotionpaperVideoRelativePath =
 - (void)viewDidMoveToWindow
 {
     [super viewDidMoveToWindow];
+    if (self.window == nil) {
+        self.wantsPlayback = NO;
+        [self tearDownPlayback];
+        [self.gradientLayer removeAllAnimations];
+        return;
+    }
     CGFloat scale = self.window.backingScaleFactor ?: NSScreen.mainScreen.backingScaleFactor;
     self.contentLayer.contentsScale = scale;
     self.gradientLayer.contentsScale = scale;
@@ -140,14 +150,37 @@ static NSString * const MotionpaperVideoRelativePath =
 - (void)animateOneFrame
 {
     // CAKeyframeAnimation and AVPlayer are display-clock driven. Keeping this
-    // method intentionally empty avoids needless per-frame main-thread work.
+    // as a low-frequency lifecycle watchdog avoids needless per-frame work and
+    // mitigates legacy hosts that detach a view without calling stopAnimation.
+    if (self.wantsPlayback && (self.window == nil || !self.window.visible)) {
+        self.wantsPlayback = NO;
+        [self tearDownPlayback];
+        [self.gradientLayer removeAllAnimations];
+        return;
+    }
+    if (self.wantsPlayback && self.player == nil && self.loadingAsset == nil &&
+        (self.nextVideoRetryDate == nil ||
+         [self.nextVideoRetryDate compare:NSDate.date] != NSOrderedDescending)) {
+        [self prepareVideo];
+    }
 }
 
 #pragma mark - Video
 
 - (NSURL *)videoURL
 {
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:MotionpaperVideoRelativePath];
+    // ScreenSaverEngine is sandboxed; NSHomeDirectory() may therefore resolve
+    // to its container rather than the signed-in user's actual home directory.
+    // Resolve the effective user's POSIX home so the host can find the exact
+    // read-only compatibility file that Motionpaper disclosed and staged.
+    struct passwd *passwordEntry = getpwuid(getuid());
+    if (passwordEntry == NULL || passwordEntry->pw_dir == NULL) {
+        return nil;
+    }
+    NSString *home = [[NSFileManager defaultManager]
+        stringWithFileSystemRepresentation:passwordEntry->pw_dir
+                                    length:strlen(passwordEntry->pw_dir)];
+    NSString *path = [home stringByAppendingPathComponent:MotionpaperVideoRelativePath];
     return [NSURL fileURLWithPath:path isDirectory:NO];
 }
 
@@ -155,9 +188,13 @@ static NSString * const MotionpaperVideoRelativePath =
 {
     [self tearDownPlayback];
     self.wantsPlayback = YES;
+    self.nextVideoRetryDate = [NSDate dateWithTimeIntervalSinceNow:5.0];
     [self showFallback];
 
     NSURL *videoURL = [self videoURL];
+    if (videoURL == nil) {
+        return;
+    }
     NSNumber *isRegularFile = nil;
     NSError *resourceError = nil;
     if (![videoURL getResourceValue:&isRegularFile
@@ -260,13 +297,16 @@ static NSString * const MotionpaperVideoRelativePath =
         AVPlayerLooper *looper = [AVPlayerLooper playerLooperWithPlayer:player
                                                           templateItem:templateItem];
         if (looper.status == AVPlayerLooperStatusFailed) {
+            [self tearDownPlayback];
             [self showFallback];
+            self.nextVideoRetryDate = [NSDate dateWithTimeIntervalSinceNow:5.0];
             return;
         }
 
         self.player = player;
         self.playerLooper = looper;
         self.loadingAsset = nil;
+        self.nextVideoRetryDate = nil;
         self.playerLayer.player = player;
 
         __weak MotionpaperScreenSaverView *weakSelf = self;
@@ -280,6 +320,7 @@ static NSString * const MotionpaperVideoRelativePath =
             if (strongSelf.player != nil) {
                 [strongSelf tearDownPlayback];
                 [strongSelf showFallback];
+                strongSelf.nextVideoRetryDate = [NSDate dateWithTimeIntervalSinceNow:5.0];
             }
         }];
 
@@ -343,6 +384,7 @@ static NSString * const MotionpaperVideoRelativePath =
         if (generation == self.playbackGeneration) {
             self.loadingAsset = nil;
             [self showFallback];
+            self.nextVideoRetryDate = [NSDate dateWithTimeIntervalSinceNow:5.0];
         }
     });
 }

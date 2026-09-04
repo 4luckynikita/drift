@@ -15,7 +15,7 @@ struct MenuBarView: View {
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
-                WallpaperArtwork(item: current, isPaused: model.state.preferences.isPaused)
+                WallpaperArtwork(item: current, isPaused: true)
                     .frame(height: 146)
                 LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 5) {
@@ -63,7 +63,7 @@ struct MenuBarView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 Text(item.title).lineLimit(1)
                                 Spacer()
-                                if item.id == current.id {
+                                if model.state.didCompleteOnboarding && item.id == current.id {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(MotionpaperStyle.accent)
                                 }
@@ -102,5 +102,8 @@ struct MenuBarView: View {
         .frame(width: 350)
         .background(.regularMaterial)
         .preferredColorScheme(.dark)
+        .alert(item: $model.notice) { notice in
+            Alert(title: Text(notice.title), message: Text(notice.message), dismissButton: .default(Text("OK")))
+        }
     }
 }

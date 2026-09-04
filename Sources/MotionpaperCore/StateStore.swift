@@ -38,11 +38,15 @@ public final class StateStore {
 
         do {
             let data = try Data(contentsOf: stateURL)
-            let state = try decoder.decode(PersistedState.self, from: data)
-            guard state.schemaVersion <= PersistedState.currentSchemaVersion else {
-                throw StoreError.unsupportedSchema(state.schemaVersion)
+            // Read the version before decoding the full shape. A future schema may
+            // introduce enum cases or required fields this binary cannot decode;
+            // it is newer, not corrupt, and must remain untouched on disk.
+            let envelope = try decoder.decode(SchemaEnvelope.self, from: data)
+            guard envelope.schemaVersion <= PersistedState.currentSchemaVersion else {
+                throw StoreError.unsupportedSchema(envelope.schemaVersion)
             }
-            return state
+            let state = try decoder.decode(PersistedState.self, from: data)
+            return state.repaired()
         } catch let error as StoreError {
             throw error
         } catch {
@@ -67,9 +71,14 @@ public final class StateStore {
         guard fileManager.fileExists(atPath: stateURL.path) else { return }
         let formatter = ISO8601DateFormatter()
         let stamp = formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
-        let backup = directoryURL.appendingPathComponent("state.corrupt.\(stamp).json")
+        let backup = directoryURL.appendingPathComponent(
+            "state.corrupt.\(stamp).\(UUID().uuidString).json")
         try fileManager.moveItem(at: stateURL, to: backup)
     }
+}
+
+private struct SchemaEnvelope: Decodable {
+    let schemaVersion: Int
 }
 
 public enum BookmarkAccess {

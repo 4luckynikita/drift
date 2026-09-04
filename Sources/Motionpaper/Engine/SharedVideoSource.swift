@@ -11,9 +11,14 @@ final class SharedVideoSource: @unchecked Sendable {
     let preferredTransform: CGAffineTransform
     let duration: CMTime
     let nominalFrameRate: Double
+    var onFailure: ((String) -> Void)?
 
     private let player: AVPlayer
     private let output: AVPlayerItemVideoOutput
+    // Keep the security-scoped access alive for as long as AVFoundation may read
+    // the file. This is harmless for the current non-sandboxed distribution and
+    // makes the source lifetime correct if sandboxing is added later.
+    private let fileAccess: ResolvedFile
     private let lock = NSLock()
     private var cachedPixelBuffer: CVPixelBuffer?
     private var endObserver: NSObjectProtocol?
@@ -28,7 +33,8 @@ final class SharedVideoSource: @unchecked Sendable {
         duration: CMTime,
         nominalFrameRate: Double,
         player: AVPlayer,
-        output: AVPlayerItemVideoOutput
+        output: AVPlayerItemVideoOutput,
+        fileAccess: ResolvedFile
     ) {
         self.url = url
         self.displaySize = displaySize
@@ -37,6 +43,7 @@ final class SharedVideoSource: @unchecked Sendable {
         self.nominalFrameRate = nominalFrameRate
         self.player = player
         self.output = output
+        self.fileAccess = fileAccess
 
         player.isMuted = true
         player.volume = 0
@@ -54,11 +61,12 @@ final class SharedVideoSource: @unchecked Sendable {
             forName: .AVPlayerItemFailedToPlayToEndTime,
             object: player.currentItem,
             queue: .main
-        ) { note in
+        ) { [weak self] note in
             let reason =
                 (note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error)?.localizedDescription
                 ?? "Unknown decoder error"
-            DiagnosticsLog.shared.record("error", "Video playback failed: \(reason)")
+            DiagnosticsLog.shared.record("error", "Video playback failed")
+            self?.onFailure?(reason)
         }
     }
 
@@ -69,13 +77,15 @@ final class SharedVideoSource: @unchecked Sendable {
     }
 
     @MainActor
-    static func prepare(url: URL) async throws -> SharedVideoSource {
+    static func prepare(fileAccess: ResolvedFile) async throws -> SharedVideoSource {
+        let url = fileAccess.url
         let inspected = try await VideoInspector.inspect(url)
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        let duration = try await asset.load(.duration)
         let sourceTracks = try await asset.loadTracks(withMediaType: .video)
         guard let sourceTrack = sourceTracks.first else { throw VideoInspectionError.noVideoTrack }
         let (trackRange, transform) = try await sourceTrack.load(.timeRange, .preferredTransform)
+        let duration = trackRange.duration
+        guard duration.isNumeric, duration.seconds > 0 else { throw VideoInspectionError.emptyVideo }
 
         // Deliberately construct a video-only asset. Muting an AVPlayer is not enough:
         // retaining an audio track can still register a media session with Control Center.
@@ -92,7 +102,7 @@ final class SharedVideoSource: @unchecked Sendable {
         videoTrack.preferredTransform = transform
 
         let item = AVPlayerItem(asset: composition)
-        item.preferredForwardBufferDuration = min(6, duration.seconds)
+        item.preferredForwardBufferDuration = min(6, max(0, duration.seconds))
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferMetalCompatibilityKey as String: true,
@@ -101,15 +111,20 @@ final class SharedVideoSource: @unchecked Sendable {
         item.add(output)
 
         let player = AVPlayer(playerItem: item)
-        return SharedVideoSource(
+        player.allowsExternalPlayback = false
+        player.automaticallyWaitsToMinimizeStalling = true
+        let source = SharedVideoSource(
             url: url,
             displaySize: CGSize(width: inspected.metadata.width, height: inspected.metadata.height),
             preferredTransform: transform,
             duration: duration,
             nominalFrameRate: inspected.metadata.nominalFrameRate,
             player: player,
-            output: output
+            output: output,
+            fileAccess: fileAccess
         )
+        try await source.prime()
+        return source
     }
 
     func setPlayback(active: Bool, rate: Double) {
@@ -142,5 +157,21 @@ final class SharedVideoSource: @unchecked Sendable {
             guard let self, finished, self.wantsPlayback else { return }
             self.player.playImmediately(atRate: self.playbackRate)
         }
+    }
+
+    @MainActor
+    private func prime() async throws {
+        player.playImmediately(atRate: 1)
+        defer { player.pause() }
+
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            if currentPixelBuffer() != nil { return }
+            if player.currentItem?.status == .failed {
+                throw player.currentItem?.error ?? VideoInspectionError.notPlayable
+            }
+            try await Task.sleep(nanoseconds: 16_000_000)
+        }
+        throw player.currentItem?.error ?? VideoInspectionError.notPlayable
     }
 }

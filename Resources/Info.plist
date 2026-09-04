@@ -37,7 +37,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>
-    <string>Copyright © 2026 Motionpaper contributors.</string>
+	<string>Copyright © 2026 Nikita / 4luckynikita and Motionpaper contributors.</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
     <key>NSSupportsAutomaticGraphicsSwitching</key>

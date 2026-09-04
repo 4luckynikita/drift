@@ -5,7 +5,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-DEVELOPER_DIRECTORY="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+    DEVELOPER_DIRECTORY="${DEVELOPER_DIR}"
+elif [[ -x /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang ]]; then
+    DEVELOPER_DIRECTORY="/Applications/Xcode.app/Contents/Developer"
+else
+    DEVELOPER_DIRECTORY="$(/usr/bin/xcode-select -p)"
+fi
 if [[ ! -x "${DEVELOPER_DIRECTORY}/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang" ]]; then
     printf 'error: a full Xcode toolchain was not found at %s\n' "${DEVELOPER_DIRECTORY}" >&2
     exit 69
@@ -17,6 +23,7 @@ PLIST_BUDDY="/usr/libexec/PlistBuddy"
 SOURCE_DIRECTORY="${MOTIONPAPER_SCREENSAVER_SOURCE_DIR:-${REPOSITORY_ROOT}/ScreenSaver/Sources}"
 RESOURCE_DIRECTORY="${MOTIONPAPER_SCREENSAVER_RESOURCE_DIR:-${REPOSITORY_ROOT}/ScreenSaver/Resources}"
 INFO_PLIST_SOURCE="${MOTIONPAPER_SCREENSAVER_INFO_PLIST:-${REPOSITORY_ROOT}/ScreenSaver/Info.plist}"
+OWNERSHIP_PLIST_SOURCE="${RESOURCE_DIRECTORY}/MotionpaperOwnership.plist"
 OUTPUT_PATH="${1:-${MOTIONPAPER_SCREENSAVER_OUTPUT_PATH:-${REPOSITORY_ROOT}/build/Release/Motionpaper.saver}}"
 MINIMUM_MACOS_VERSION="14.0"
 EXECUTABLE_NAME="MotionpaperScreenSaver"
@@ -26,6 +33,11 @@ if [[ ! -f "${INFO_PLIST_SOURCE}" ]]; then
     printf 'error: screen saver Info.plist is not ready at %s\n' "${INFO_PLIST_SOURCE}" >&2
     exit 66
 fi
+if [[ ! -f "${OWNERSHIP_PLIST_SOURCE}" ]]; then
+    printf 'error: screen saver ownership marker is missing at %s\n' "${OWNERSHIP_PLIST_SOURCE}" >&2
+    exit 66
+fi
+/usr/bin/plutil -lint "${OWNERSHIP_PLIST_SOURCE}" >/dev/null
 
 sources=()
 if [[ -d "${SOURCE_DIRECTORY}" ]]; then

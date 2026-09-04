@@ -17,11 +17,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openStudio: { [weak self] section in self?.showStudio(section: section) },
             showOnboarding: { [weak self] in self?.showOnboarding() }
         )
-        studioWindowController = StudioWindowController(
-            model: model,
-            showOnboarding: { [weak self] in self?.showOnboarding() },
-            onClose: { [weak self] in self?.returnToAccessoryModeIfPossible() }
-        )
         model.start()
 
         if model.isFirstLaunch {
@@ -33,17 +28,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { showStudio(section: .library) }
+        return true
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         model.stop()
     }
 
     @objc private func openStudioFromMenu() { showStudio(section: .library) }
+    @objc private func showAboutFromMenu() { showStudio(section: .about) }
     @objc private func importFromMenu() { model.importUsingPanel() }
     @objc private func togglePlaybackFromMenu() { model.togglePause() }
     @objc private func showPreferencesFromMenu() { showStudio(section: .general) }
 
     private func showStudio(section: StudioSection) {
         model.selectedSection = section
+        if studioWindowController == nil {
+            studioWindowController = StudioWindowController(
+                model: model,
+                showOnboarding: { [weak self] in self?.showOnboarding() },
+                onClose: { [weak self] in
+                    self?.studioWindowController = nil
+                    self?.returnToAccessoryModeIfPossible()
+                }
+            )
+        }
         NSApp.setActivationPolicy(.regular)
         studioWindowController?.showWindow(nil)
         studioWindowController?.window?.makeKeyAndOrderFront(nil)
@@ -89,7 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appItem = NSMenuItem()
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About Motionpaper", action: #selector(openStudioFromMenu), keyEquivalent: "")
+        let about = appMenu.addItem(
+            withTitle: "About Motionpaper", action: #selector(showAboutFromMenu), keyEquivalent: "")
+        about.target = self
         appMenu.addItem(.separator())
         let settings = appMenu.addItem(
             withTitle: "Settings…", action: #selector(showPreferencesFromMenu), keyEquivalent: ",")

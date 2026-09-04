@@ -51,37 +51,12 @@ struct SceneArtwork: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 45, paused: isPaused || reduceMotion)) { timeline in
-            Canvas(opaque: true, colorMode: .extendedLinear, rendersAsynchronously: true) { context, size in
-                let time = timeline.date.timeIntervalSinceReferenceDate
-                let palette = scene.swiftUIPalette
-                context.fill(
-                    Path(CGRect(origin: .zero, size: size)),
-                    with: .linearGradient(
-                        Gradient(colors: [palette.background, palette.background.opacity(0.86), .black]),
-                        startPoint: .zero,
-                        endPoint: CGPoint(x: size.width, y: size.height)
-                    )
-                )
-
-                for index in 0..<3 {
-                    let phase =
-                        (isPaused || reduceMotion ? Double(index) : time * (0.08 + Double(index) * 0.013)) + Double(
-                            index) * 2.2
-                    let center = CGPoint(
-                        x: size.width * (0.5 + 0.42 * sin(phase * 1.11 + Double(index))),
-                        y: size.height * (0.5 + 0.44 * cos(phase * 0.87 + Double(index)))
-                    )
-                    let radius = max(size.width, size.height) * (0.68 + Double(index) * 0.10)
-                    context.fill(
-                        Path(CGRect(origin: .zero, size: size)),
-                        with: .radialGradient(
-                            Gradient(colors: [palette.glows[index], palette.glows[index].opacity(0)]),
-                            center: center,
-                            startRadius: 0,
-                            endRadius: radius
-                        )
-                    )
+        Group {
+            if isPaused || reduceMotion {
+                canvas(time: 0)
+            } else {
+                TimelineView(.animation(minimumInterval: 1 / 45)) { timeline in
+                    canvas(time: timeline.date.timeIntervalSinceReferenceDate)
                 }
             }
         }
@@ -89,6 +64,38 @@ struct SceneArtwork: View {
             LinearGradient(colors: [.clear, .black.opacity(0.16)], startPoint: .top, endPoint: .bottom)
         }
         .accessibilityLabel("\(scene.name) animated wallpaper preview")
+    }
+
+    private func canvas(time: Double) -> some View {
+        Canvas(opaque: true, colorMode: .extendedLinear, rendersAsynchronously: true) { context, size in
+            let palette = scene.swiftUIPalette
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .linearGradient(
+                    Gradient(colors: [palette.background, palette.background.opacity(0.86), .black]),
+                    startPoint: .zero,
+                    endPoint: CGPoint(x: size.width, y: size.height)
+                )
+            )
+
+            for index in 0..<3 {
+                let phase = time * (0.08 + Double(index) * 0.013) + Double(index) * 2.2
+                let center = CGPoint(
+                    x: size.width * (0.5 + 0.42 * sin(phase * 1.11 + Double(index))),
+                    y: size.height * (0.5 + 0.44 * cos(phase * 0.87 + Double(index)))
+                )
+                let radius = max(size.width, size.height) * (0.68 + Double(index) * 0.10)
+                context.fill(
+                    Path(CGRect(origin: .zero, size: size)),
+                    with: .radialGradient(
+                        Gradient(colors: [palette.glows[index], palette.glows[index].opacity(0)]),
+                        center: center,
+                        startRadius: 0,
+                        endRadius: radius
+                    )
+                )
+            }
+        }
     }
 }
 
@@ -114,8 +121,9 @@ struct WallpaperArtwork: View {
             }
         }
         .clipped()
-        .task(id: item.id) {
+        .task(id: item.source) {
             if case .video = item.source {
+                thumbnail = nil
                 thumbnail = await ThumbnailService.shared.image(for: item)
             } else {
                 thumbnail = nil
@@ -228,7 +236,8 @@ extension VideoMetadata {
 
 private extension Double {
     var motionpaperDuration: String {
-        let total = max(0, Int(rounded()))
+        guard isFinite, self >= 0, self <= 315_576_000 else { return "Unknown duration" }
+        let total = Int(rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 }

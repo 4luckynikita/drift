@@ -49,11 +49,15 @@ final class StateStoreTests: XCTestCase {
 
     func testNewerSchemaIsNotMovedAsCorruption() throws {
         let store = StateStore(directoryURL: temporaryDirectory)
-        var state = PersistedState()
-        state.schemaVersion = PersistedState.currentSchemaVersion + 1
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(state).write(to: store.stateURL)
+        let futureState = Data(
+            """
+            {
+              "schemaVersion": \(PersistedState.currentSchemaVersion + 1),
+              "preferences": { "energyProfile": "future-adaptive" },
+              "futureRequiredValue": true
+            }
+            """.utf8)
+        try futureState.write(to: store.stateURL)
 
         XCTAssertThrowsError(try store.load()) { error in
             guard case StateStore.StoreError.unsupportedSchema = error else {
@@ -61,5 +65,9 @@ final class StateStoreTests: XCTestCase {
             }
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.stateURL.path))
+        XCTAssertEqual(try Data(contentsOf: store.stateURL), futureState)
+        XCTAssertFalse(
+            try FileManager.default.contentsOfDirectory(atPath: temporaryDirectory.path)
+                .contains { $0.hasPrefix("state.corrupt.") })
     }
 }

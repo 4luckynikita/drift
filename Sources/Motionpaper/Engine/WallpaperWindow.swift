@@ -15,6 +15,7 @@ struct DisplaySnapshot: Identifiable, Equatable {
 final class WallpaperWindow: NSWindow {
     let displayID: String
     let renderer: WallpaperRenderView
+    var renderedWallpaperID: UUID?
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
@@ -29,8 +30,7 @@ final class WallpaperWindow: NSWindow {
             contentRect: screen.frame,
             styleMask: [.borderless],
             backing: .buffered,
-            defer: false,
-            screen: screen
+            defer: false
         )
         contentView = renderer
         setFrame(screen.frame, display: true)

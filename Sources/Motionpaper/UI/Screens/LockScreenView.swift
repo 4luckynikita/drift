@@ -23,10 +23,10 @@ struct LockScreenView: View {
                 HStack(alignment: .top, spacing: 13) {
                     Image(systemName: "testtube.2").font(.title2)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("EXPERIMENTAL · LID-WAKE UNTESTED ON macOS 26.5.1")
+                        Text("EXPERIMENTAL · MANUAL LOCK AND LID-WAKE UNTESTED ON macOS 26.5.1")
                             .font(.caption.bold())
                         Text(
-                            "Manual Lock Screen uses macOS's screen-saver path and is expected to animate. Whether animation resumes behind the password prompt immediately after opening the lid needs physical confirmation on this Mac."
+                            "Apple routes manual Lock Screen through the configured screen saver, but Motionpaper's presentation at manual lock and immediately after opening the lid both need physical confirmation on this Mac."
                         )
                         .font(.callout)
                     }
@@ -51,7 +51,7 @@ struct LockScreenView: View {
                         }
 
                         Text(
-                            "The companion is a universal, signed `.saver` bundle built with Apple's ScreenSaver framework. It receives a separate aspect-fill view for every display and strips audio before playback."
+                            "The companion is a Universal `.saver` bundle built with Apple's ScreenSaver framework. The v1.0.0 community build is ad-hoc signed and unnotarized. It strips audio before playback; multi-display presentation is OS-dependent and untested on macOS 26."
                         )
                         .font(.callout).foregroundStyle(.secondary)
 
@@ -79,6 +79,9 @@ struct LockScreenView: View {
                                 Button("Open Wallpaper Settings") { manager.openSystemSettings() }
                                     .buttonStyle(.borderedProminent)
                                     .tint(MotionpaperStyle.accent)
+                                if manager.needsUpdate {
+                                    Button("Update Companion…") { confirmInstall = true }
+                                }
                                 Button("Uninstall…", role: .destructive) { confirmUninstall = true }
                             } else {
                                 Button("Review & Install…") { confirmInstall = true }
@@ -86,6 +89,12 @@ struct LockScreenView: View {
                                     .tint(MotionpaperStyle.accent)
                             }
                             Spacer()
+                            if manager.isSynchronizing {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Preparing video…")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
                             if manager.compatibilityCopySize > 0 {
                                 Text(
                                     "Compatibility media: \(ByteCountFormatter.string(fromByteCount: manager.compatibilityCopySize, countStyle: .file))"
@@ -106,13 +115,19 @@ struct LockScreenView: View {
                     )
                     InstructionRow(
                         number: 2,
-                        text: "Choose a video in Motionpaper. It is mirrored into the disclosed compatibility location."
+                        text:
+                            "Choose the all-displays video in Motionpaper and wait for preparation to finish. It is staged at the disclosed compatibility location."
                     )
                     InstructionRow(number: 3, text: "Choose Apple menu › Lock Screen (or press Control–Command–Q).")
                     InstructionRow(
                         number: 4,
                         text:
                             "After verifying manual lock, close and reopen the lid to test the explicitly unverified wake path."
+                    )
+                    InstructionRow(
+                        number: 5,
+                        text:
+                            "Before uninstalling, select and preview a different screen saver to avoid macOS caching a removed legacy module."
                     )
                 }
                 .padding(.horizontal, 4)
@@ -126,26 +141,33 @@ struct LockScreenView: View {
             .frame(maxWidth: 880, alignment: .leading)
         }
         .confirmationDialog(
-            "Install experimental Lock Screen companion?",
+            manager.isInstalled
+                ? "Update experimental Lock Screen companion?" : "Install experimental Lock Screen companion?",
             isPresented: $confirmInstall,
             titleVisibility: .visible
         ) {
-            Button("Install for This User") { model.installLockScreenCompanion() }
+            Button(manager.isInstalled ? "Update for This User" : "Install for This User") {
+                model.installLockScreenCompanion()
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "This copies Motionpaper.saver into your user Library only. No administrator access or protected-system modification is used."
+                "This copies Motionpaper.saver into your user Library only. No administrator access or protected-system modification is used. Video preparation continues in the background."
             )
         }
         .confirmationDialog(
-            "Uninstall Lock Screen companion?",
+            "Did you choose a replacement screen saver?",
             isPresented: $confirmUninstall,
             titleVisibility: .visible
         ) {
-            Button("Move Companion to Trash", role: .destructive) { model.uninstallLockScreenCompanion() }
+            Button("Replacement Chosen — Uninstall", role: .destructive) {
+                model.uninstallLockScreenCompanion()
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Motionpaper will also remove its staged compatibility video. Your original media remains untouched.")
+            Text(
+                "Open Wallpaper Settings and select a different screen saver first. Motionpaper will then move its companion to Trash and remove only its staged video; your original media remains untouched."
+            )
         }
     }
 }

@@ -5,7 +5,13 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-DEVELOPER_DIRECTORY="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
+if [[ -n "${DEVELOPER_DIR:-}" ]]; then
+    DEVELOPER_DIRECTORY="${DEVELOPER_DIR}"
+elif [[ -x /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift ]]; then
+    DEVELOPER_DIRECTORY="/Applications/Xcode.app/Contents/Developer"
+else
+    DEVELOPER_DIRECTORY="$(/usr/bin/xcode-select -p)"
+fi
 if [[ ! -x "${DEVELOPER_DIRECTORY}/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" ]]; then
     printf 'error: a full Xcode toolchain was not found at %s\n' "${DEVELOPER_DIRECTORY}" >&2
     exit 69

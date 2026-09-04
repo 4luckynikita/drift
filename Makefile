@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
+DEVELOPER_DIR ?= $(shell if [[ -x /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift ]]; then printf '%s' /Applications/Xcode.app/Contents/Developer; else /usr/bin/xcode-select -p; fi)
 export DEVELOPER_DIR
 
 .DEFAULT_GOAL := build

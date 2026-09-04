@@ -1,21 +1,27 @@
 import CoreImage
-import CoreImage.CIFilterBuiltins
 import MetalKit
 import MotionpaperCore
+import QuartzCore
 
 enum ActiveRenderSource {
     case procedural(ProceduralScene)
     case video(SharedVideoSource)
 }
 
+/// Renders decoded video frames into the view's Metal drawable. Built-in scenes use
+/// Core Animation sublayers instead: WindowServer composites them at the display's
+/// native cadence without waking Motionpaper for every frame.
 final class WallpaperRenderView: MTKView, MTKViewDelegate {
     private let commandQueue: MTLCommandQueue
     private let coreImageContext: CIContext
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-    private let startedAt = CACurrentMediaTime()
+    private let ambientLayer = CALayer()
+    private let glowLayers = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
+    private let shadeLayer = CAGradientLayer()
+    private var ambientIsPaused = false
 
     var renderSource: ActiveRenderSource = .procedural(.aurora) {
-        didSet { requestOneFrame() }
+        didSet { updateSourceAppearance() }
     }
     var scaleMode: WallpaperScaleMode = .fill {
         didSet { requestOneFrame() }
@@ -33,8 +39,8 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         else {
             fatalError("Motionpaper requires a Metal-capable Mac")
         }
-        self.commandQueue = queue
-        self.coreImageContext = CIContext(
+        commandQueue = queue
+        coreImageContext = CIContext(
             mtlDevice: device,
             options: [
                 .cacheIntermediates: false,
@@ -47,11 +53,13 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         colorspace = colorSpace
         autoResizeDrawable = true
         enableSetNeedsDisplay = false
-        isPaused = false
+        isPaused = true
         preferredFramesPerSecond = max(30, maximumFramesPerSecond)
         clearColor = MTLClearColorMake(0.035, 0.039, 0.071, 1)
         layerContentsRedrawPolicy = .duringViewResize
         setAccessibilityElement(false)
+        buildAmbientLayers()
+        configureAmbient(scene: .aurora)
     }
 
     @available(*, unavailable)
@@ -59,29 +67,30 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ambientLayer.frame = bounds
+        glowLayers.forEach { $0.frame = ambientLayer.bounds }
+        shadeLayer.frame = ambientLayer.bounds
+        CATransaction.commit()
+    }
+
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
+        guard case .video(let source) = renderSource else { return }
         autoreleasepool {
             guard drawableSize.width > 0, drawableSize.height > 0,
+                let buffer = source.currentPixelBuffer(),
                 let drawable = currentDrawable,
                 let commandBuffer = commandQueue.makeCommandBuffer()
             else { return }
 
             let viewport = CGSize(width: drawableSize.width, height: drawableSize.height)
             let bounds = CGRect(origin: .zero, size: viewport)
-            let image: CIImage
-            switch renderSource {
-            case .procedural(let scene):
-                image = proceduralImage(scene: scene, size: viewport, time: CACurrentMediaTime() - startedAt)
-            case .video(let source):
-                if let buffer = source.currentPixelBuffer() {
-                    image = preparedVideoImage(buffer: buffer, source: source, viewport: viewport)
-                } else {
-                    image = proceduralImage(scene: .aurora, size: viewport, time: CACurrentMediaTime() - startedAt)
-                }
-            }
-
+            let image = preparedVideoImage(buffer: buffer, source: source, viewport: viewport)
             coreImageContext.render(
                 image.cropped(to: bounds),
                 to: drawable.texture,
@@ -91,23 +100,45 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
             )
             commandBuffer.present(drawable)
             commandBuffer.commit()
+            if !ambientLayer.isHidden {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.ambientLayer.isHidden = true
+                    self.setAmbientAnimation(active: false)
+                }
+            }
         }
     }
 
     func setAnimation(active: Bool, frameRateLimit: Int) {
         preferredFramesPerSecond = max(1, frameRateLimit)
-        if active {
-            isPaused = false
-        } else {
-            requestOneFrame()
+        switch renderSource {
+        case .procedural:
             isPaused = true
+            setAmbientAnimation(active: active)
+        case .video:
+            isPaused = !active
+            setAmbientAnimation(active: active)
+            if !active { requestOneFrame() }
+        }
+    }
+
+    private func updateSourceAppearance() {
+        switch renderSource {
+        case .procedural(let scene):
+            configureAmbient(scene: scene)
+            ambientLayer.isHidden = false
+            isPaused = true
+        case .video:
+            configureAmbient(scene: .aurora)
+            ambientLayer.isHidden = false
+            isPaused = false
         }
     }
 
     private func requestOneFrame() {
-        if isPaused {
-            draw()
-        }
+        guard case .video = renderSource, isPaused else { return }
+        draw()
     }
 
     private func preparedVideoImage(
@@ -151,65 +182,115 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         return scaled.composited(over: background)
     }
 
-    private func proceduralImage(scene: ProceduralScene, size: CGSize, time: CFTimeInterval) -> CIImage {
-        let bounds = CGRect(origin: .zero, size: size)
-        let palette = scene.palette
-        var result = CIImage(color: palette.background).cropped(to: bounds)
-        let diagonal = hypot(size.width, size.height)
+    private func buildAmbientLayers() {
+        ambientLayer.backgroundColor = CGColor(red: 0.008, green: 0.010, blue: 0.052, alpha: 1)
+        ambientLayer.masksToBounds = true
+        ambientLayer.isOpaque = true
+        layer?.addSublayer(ambientLayer)
 
-        for index in 0..<3 {
-            let phase = time * (0.075 + Double(index) * 0.017) + Double(index) * 2.1
-            let center = CGPoint(
-                x: size.width * (0.5 + 0.38 * sin(phase * 1.13 + Double(index))),
-                y: size.height * (0.5 + 0.40 * cos(phase * 0.91 + Double(index) * 1.7))
-            )
-            let filter = CIFilter.radialGradient()
-            filter.center = center
-            filter.radius0 = Float(diagonal * (0.02 + Double(index) * 0.018))
-            filter.radius1 = Float(diagonal * (0.58 + Double(index) * 0.07))
-            filter.color0 = palette.glows[index]
-            filter.color1 = CIColor(red: 0, green: 0, blue: 0, alpha: 0)
-            if let glow = filter.outputImage?.cropped(to: bounds) {
-                result = glow.composited(over: result)
-            }
+        for glow in glowLayers {
+            glow.type = .radial
+            glow.locations = [0, 0.42, 1]
+            glow.opacity = 0.92
+            ambientLayer.addSublayer(glow)
         }
-
-        let vignette = CIFilter.vignette()
-        vignette.inputImage = result
-        vignette.intensity = 0.52
-        vignette.radius = Float(diagonal * 0.72)
-        return (vignette.outputImage ?? result).cropped(to: bounds)
+        shadeLayer.colors = [NSColor.clear.cgColor, NSColor.black.withAlphaComponent(0.42).cgColor]
+        shadeLayer.locations = [0.34, 1]
+        shadeLayer.startPoint = CGPoint(x: 0.5, y: 0)
+        shadeLayer.endPoint = CGPoint(x: 0.5, y: 1)
+        ambientLayer.addSublayer(shadeLayer)
+        layoutSubtreeIfNeeded()
     }
+
+    private func configureAmbient(scene: ProceduralScene) {
+        let palette = scene.layerPalette
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ambientLayer.backgroundColor = palette.background
+        for (index, glow) in glowLayers.enumerated() {
+            let color = palette.glows[index]
+            glow.colors = [
+                color,
+                color.copy(alpha: 0.36) ?? color,
+                color.copy(alpha: 0) ?? NSColor.clear.cgColor,
+            ]
+            glow.startPoint = Self.ambientPositions[index][0]
+            glow.endPoint = CGPoint(
+                x: glow.startPoint.x + (index == 1 ? 0.70 : 0.58),
+                y: glow.startPoint.y + 0.68
+            )
+        }
+        CATransaction.commit()
+        installAmbientAnimations()
+    }
+
+    private func installAmbientAnimations() {
+        for (index, glow) in glowLayers.enumerated() {
+            let positions = Self.ambientPositions[index]
+            let animation = CAKeyframeAnimation(keyPath: "startPoint")
+            animation.values = positions.map(NSValue.init(point:))
+            animation.keyTimes = [0, 0.34, 0.68, 1]
+            animation.duration = [22.0, 27.0, 31.0][index]
+            animation.repeatCount = .infinity
+            animation.autoreverses = true
+            animation.timingFunctions = Array(
+                repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: positions.count - 1)
+            glow.add(animation, forKey: "motionpaper.position")
+        }
+    }
+
+    private func setAmbientAnimation(active: Bool) {
+        guard active == ambientIsPaused else { return }
+        if active {
+            let pausedTime = ambientLayer.timeOffset
+            ambientLayer.speed = 1
+            ambientLayer.timeOffset = 0
+            ambientLayer.beginTime = 0
+            ambientLayer.beginTime = ambientLayer.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
+            ambientIsPaused = false
+        } else {
+            let pausedTime = ambientLayer.convertTime(CACurrentMediaTime(), from: nil)
+            ambientLayer.speed = 0
+            ambientLayer.timeOffset = pausedTime
+            ambientIsPaused = true
+        }
+    }
+
+    private static let ambientPositions: [[CGPoint]] = [
+        [CGPoint(x: 0.10, y: 0.15), CGPoint(x: 0.56, y: 0.08), CGPoint(x: 0.80, y: 0.54), CGPoint(x: 0.12, y: 0.70)],
+        [CGPoint(x: 0.84, y: 0.16), CGPoint(x: 0.48, y: 0.58), CGPoint(x: 0.08, y: 0.40), CGPoint(x: 0.70, y: 0.18)],
+        [CGPoint(x: 0.24, y: 0.84), CGPoint(x: 0.76, y: 0.72), CGPoint(x: 0.52, y: 0.20), CGPoint(x: 0.20, y: 0.74)],
+    ]
 }
 
 private extension ProceduralScene {
-    var palette: (background: CIColor, glows: [CIColor]) {
+    var layerPalette: (background: CGColor, glows: [CGColor]) {
         switch self {
         case .aurora:
             return (
-                CIColor(red: 0.025, green: 0.028, blue: 0.09),
+                CGColor(red: 0.008, green: 0.010, blue: 0.052, alpha: 1),
                 [
-                    CIColor(red: 0.38, green: 0.16, blue: 0.95, alpha: 0.82),
-                    CIColor(red: 0.10, green: 0.55, blue: 1.0, alpha: 0.62),
-                    CIColor(red: 1.0, green: 0.31, blue: 0.42, alpha: 0.46),
+                    CGColor(red: 0.36, green: 0.07, blue: 0.92, alpha: 0.86),
+                    CGColor(red: 0.02, green: 0.46, blue: 1.00, alpha: 0.72),
+                    CGColor(red: 1.00, green: 0.17, blue: 0.32, alpha: 0.56),
                 ]
             )
         case .horizon:
             return (
-                CIColor(red: 0.055, green: 0.025, blue: 0.065),
+                CGColor(red: 0.020, green: 0.006, blue: 0.025, alpha: 1),
                 [
-                    CIColor(red: 1.0, green: 0.24, blue: 0.18, alpha: 0.72),
-                    CIColor(red: 1.0, green: 0.65, blue: 0.18, alpha: 0.58),
-                    CIColor(red: 0.47, green: 0.18, blue: 0.91, alpha: 0.52),
+                    CGColor(red: 1.00, green: 0.13, blue: 0.07, alpha: 0.78),
+                    CGColor(red: 1.00, green: 0.50, blue: 0.06, alpha: 0.66),
+                    CGColor(red: 0.43, green: 0.07, blue: 0.78, alpha: 0.58),
                 ]
             )
         case .tide:
             return (
-                CIColor(red: 0.008, green: 0.025, blue: 0.06),
+                CGColor(red: 0.002, green: 0.012, blue: 0.035, alpha: 1),
                 [
-                    CIColor(red: 0.02, green: 0.48, blue: 0.72, alpha: 0.64),
-                    CIColor(red: 0.22, green: 0.76, blue: 0.87, alpha: 0.48),
-                    CIColor(red: 0.28, green: 0.22, blue: 0.76, alpha: 0.60),
+                    CGColor(red: 0.00, green: 0.34, blue: 0.70, alpha: 0.74),
+                    CGColor(red: 0.05, green: 0.72, blue: 0.82, alpha: 0.52),
+                    CGColor(red: 0.17, green: 0.10, blue: 0.68, alpha: 0.66),
                 ]
             )
         }

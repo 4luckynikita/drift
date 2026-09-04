@@ -13,6 +13,12 @@ struct LibraryView: View {
         return model.state.wallpaper(id: id)
     }
 
+    private var activeWallpaperIDs: Set<UUID> {
+        guard model.state.didCompleteOnboarding else { return [] }
+        if model.displays.isEmpty { return [model.state.globalAssignment.wallpaperID] }
+        return Set(model.displays.map { model.assignment(for: $0.id).wallpaperID })
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom) {
@@ -40,7 +46,7 @@ struct LibraryView: View {
                             WallpaperCard(
                                 item: item,
                                 isSelected: item.id == (model.selectedWallpaperID ?? model.currentWallpaper?.id),
-                                isActive: item.id == model.currentWallpaper?.id,
+                                isActive: activeWallpaperIDs.contains(item.id),
                                 select: { model.selectedWallpaperID = item.id },
                                 apply: { model.setWallpaper(item) },
                                 rename: { promptForRename(item) },
@@ -125,13 +131,15 @@ private struct WallpaperCard: View {
 
     private var isMissing: Bool {
         guard case .video(let reference) = item.source else { return false }
-        return !FileManager.default.fileExists(atPath: BookmarkAccess.resolve(reference).url.path)
+        let access = BookmarkAccess.resolve(reference)
+        defer { withExtendedLifetime(access) {} }
+        return !FileManager.default.fileExists(atPath: access.url.path)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topTrailing) {
-                WallpaperArtwork(item: item)
+                WallpaperArtwork(item: item, isPaused: true)
                     .aspectRatio(16 / 10, contentMode: .fit)
                 HStack(spacing: 6) {
                     if isMissing {
@@ -166,6 +174,11 @@ private struct WallpaperCard: View {
         .contentShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
         .onTapGesture { select() }
         .onTapGesture(count: 2) { if !isMissing { apply() } }
+        .focusable()
+        .onKeyPress(.return) {
+            select()
+            return .handled
+        }
         .contextMenu {
             Button("Set on All Displays", action: apply)
             if isMissing { Button("Locate…", action: locate) }
@@ -188,6 +201,14 @@ private struct WallpaperInspector: View {
     let item: WallpaperItem
     @ObservedObject var model: AppModel
 
+    private var isApplied: Bool {
+        guard model.state.didCompleteOnboarding else { return false }
+        if model.displays.isEmpty {
+            return item.id == model.state.globalAssignment.wallpaperID
+        }
+        return model.displays.allSatisfy { model.assignment(for: $0.id).wallpaperID == item.id }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             WallpaperArtwork(item: item)
@@ -207,13 +228,13 @@ private struct WallpaperInspector: View {
             Button {
                 model.setWallpaper(item)
             } label: {
-                Label(item.id == model.currentWallpaper?.id ? "Applied" : "Set on All Displays", systemImage: "display")
+                Label(isApplied ? "Applied" : "Set on All Displays", systemImage: "display")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(MotionpaperStyle.accent)
             .controlSize(.large)
-            .disabled(item.id == model.currentWallpaper?.id)
+            .disabled(isApplied)
 
             FeatureLabel(
                 symbol: "rectangle.inset.filled", title: "Independent crop",

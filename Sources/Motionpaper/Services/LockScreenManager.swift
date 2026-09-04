@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import MotionpaperCore
 
@@ -8,6 +9,7 @@ final class LockScreenManager: ObservableObject {
         case companionMissing
         case invalidBundle
         case destinationOccupied
+        case unsafeCompatibilityPath
 
         var errorDescription: String? {
             switch self {
@@ -15,17 +17,25 @@ final class LockScreenManager: ObservableObject {
             case .invalidBundle: "The embedded screen saver failed validation and was not installed."
             case .destinationOccupied:
                 "A screen saver named Motionpaper.saver already exists but was not installed by Motionpaper. It was left untouched."
+            case .unsafeCompatibilityPath:
+                "Motionpaper found an unexpected item at its compatibility-media path and left it untouched."
             }
         }
     }
 
     @Published private(set) var isInstalled = false
     @Published private(set) var compatibilityCopySize: Int64 = 0
+    @Published private(set) var isSynchronizing = false
+    @Published private(set) var needsUpdate = false
 
     private let fileManager = FileManager.default
     let installationURL: URL
     let lockScreenDirectory: URL
     let compatibilityMovieURL: URL
+    let compatibilityManifestURL: URL
+    private var synchronizationGeneration: UInt = 0
+    private var synchronizationCount = 0
+    private let stager = CompatibilityStager()
 
     init() {
         installationURL = fileManager.homeDirectoryForCurrentUser
@@ -33,6 +43,8 @@ final class LockScreenManager: ObservableObject {
         lockScreenDirectory = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Motionpaper/Lock Screen", isDirectory: true)
         compatibilityMovieURL = lockScreenDirectory.appendingPathComponent("current.mov")
+        compatibilityManifestURL = lockScreenDirectory.appendingPathComponent("current.json")
+        Self.removeOrphanedCandidates(in: lockScreenDirectory)
         refreshStatus()
     }
 
@@ -42,6 +54,10 @@ final class LockScreenManager: ObservableObject {
 
     func refreshStatus() {
         isInstalled = isOurCompanion(at: installationURL)
+        needsUpdate =
+            isInstalled
+            && embeddedSaverURL.flatMap(Self.bundleFingerprint)
+                != Self.bundleFingerprint(at: installationURL)
         compatibilityCopySize = Int64(
             (try? compatibilityMovieURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
     }
@@ -50,68 +66,99 @@ final class LockScreenManager: ObservableObject {
         guard let source = embeddedSaverURL,
             fileManager.fileExists(atPath: source.path)
         else { throw ManagerError.companionMissing }
-        guard
-            Bundle(url: source)?.object(forInfoDictionaryKey: "NSPrincipalClass") as? String
-                == "MotionpaperScreenSaverView"
-        else {
+        guard Self.isStructurallyValidCompanion(at: source) else {
             throw ManagerError.invalidBundle
         }
 
         let parent = installationURL.deletingLastPathComponent()
         try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
-        if fileManager.fileExists(atPath: installationURL.path), !isOurCompanion(at: installationURL) {
+        let hasExistingCompanion = Self.pathEntryExists(at: installationURL)
+        if hasExistingCompanion, !isOurCompanion(at: installationURL) {
             throw ManagerError.destinationOccupied
         }
-        let staged = parent.appendingPathComponent(".Motionpaper.saver.installing-\(UUID().uuidString)")
-        defer { try? fileManager.removeItem(at: staged) }
-        try fileManager.copyItem(at: source, to: staged)
 
-        if fileManager.fileExists(atPath: installationURL.path) {
-            _ = try fileManager.replaceItemAt(installationURL, withItemAt: staged)
+        let token = UUID().uuidString
+        let stagedBundle = parent.appendingPathComponent(".Motionpaper.saver.installing-\(token)")
+        defer { try? fileManager.removeItem(at: stagedBundle) }
+
+        try fileManager.copyItem(at: source, to: stagedBundle)
+        guard Self.isStructurallyValidCompanion(at: stagedBundle) else {
+            throw ManagerError.invalidBundle
+        }
+
+        if hasExistingCompanion {
+            _ = try fileManager.replaceItemAt(
+                installationURL,
+                withItemAt: stagedBundle,
+                backupItemName: nil,
+                options: [.usingNewMetadataOnly]
+            )
         } else {
-            try fileManager.moveItem(at: staged, to: installationURL)
+            try fileManager.moveItem(at: stagedBundle, to: installationURL)
         }
         refreshStatus()
         DiagnosticsLog.shared.record("info", "Installed the per-user lock-screen companion")
     }
 
     func uninstall() throws {
-        if fileManager.fileExists(atPath: installationURL.path) {
+        synchronizationGeneration &+= 1
+        if Self.pathEntryExists(at: installationURL) {
             guard isOurCompanion(at: installationURL) else { throw ManagerError.destinationOccupied }
+        }
+        if Self.pathEntryExists(at: compatibilityMovieURL) {
+            try Self.validateSafeFile(at: compatibilityMovieURL)
+        }
+        if Self.pathEntryExists(at: compatibilityManifestURL) {
+            try Self.validateSafeFile(at: compatibilityManifestURL)
+        }
+        if Self.pathEntryExists(at: installationURL) {
             var resultingURL: NSURL?
             try fileManager.trashItem(at: installationURL, resultingItemURL: &resultingURL)
         }
         try removeCompatibilityMovieIfPresent()
+        try Self.removeSafeFileIfPresent(at: compatibilityManifestURL)
         refreshStatus()
         DiagnosticsLog.shared.record("info", "Moved the per-user lock-screen companion to Trash")
     }
 
-    func synchronize(item: WallpaperItem?) throws {
-        guard isInstalled else { return }
-        try fileManager.createDirectory(at: lockScreenDirectory, withIntermediateDirectories: true)
-
-        guard let item, case .video(let reference) = item.source else {
-            try removeCompatibilityMovieIfPresent()
-            refreshStatus()
-            return
+    /// Returns false when a newer synchronization or uninstall superseded this
+    /// request. Superseded work is intentionally silent to avoid stale UI.
+    func synchronize(item: WallpaperItem?) async throws -> Bool {
+        guard isInstalled else { return false }
+        synchronizationGeneration &+= 1
+        let generation = synchronizationGeneration
+        synchronizationCount += 1
+        isSynchronizing = true
+        defer {
+            synchronizationCount -= 1
+            isSynchronizing = synchronizationCount > 0
         }
-        let source = BookmarkAccess.resolve(reference).url
-        guard fileManager.fileExists(atPath: source.path) else { throw VideoInspectionError.missing }
 
-        let staged = lockScreenDirectory.appendingPathComponent(".current-\(UUID().uuidString).mov")
+        let directory = lockScreenDirectory
+        let destination = compatibilityMovieURL
+        let manifest = compatibilityManifestURL
+        let candidate: CompatibilityCandidate
         do {
-            try fileManager.linkItem(at: source, to: staged)
+            candidate = try await stager.prepare(
+                item: item, directory: directory, destination: destination, manifest: manifest)
         } catch {
-            // Cross-volume media cannot be hard-linked. FileManager uses APFS cloning where
-            // available; otherwise this is the one explicit compatibility copy the UI discloses.
-            try fileManager.copyItem(at: source, to: staged)
+            guard generation == synchronizationGeneration else { return false }
+            throw error
         }
-        if fileManager.fileExists(atPath: compatibilityMovieURL.path) {
-            _ = try fileManager.replaceItemAt(compatibilityMovieURL, withItemAt: staged)
-        } else {
-            try fileManager.moveItem(at: staged, to: compatibilityMovieURL)
+
+        guard generation == synchronizationGeneration else {
+            if case .staged(let url, _) = candidate {
+                try? fileManager.removeItem(at: url)
+            }
+            return false
         }
+
+        // The expensive link/copy is complete. Keep the generation check and
+        // atomic filesystem commit on the MainActor so a newer sync or uninstall
+        // cannot interleave and then be overwritten by this candidate.
+        try Self.commitCompatibilityCandidate(candidate, destination: destination, manifest: manifest)
         refreshStatus()
+        return true
     }
 
     func openSystemSettings() {
@@ -121,12 +168,229 @@ final class LockScreenManager: ObservableObject {
     }
 
     private func removeCompatibilityMovieIfPresent() throws {
-        if fileManager.fileExists(atPath: compatibilityMovieURL.path) {
-            try fileManager.removeItem(at: compatibilityMovieURL)
+        try Self.removeSafeFileIfPresent(at: compatibilityMovieURL)
+    }
+
+    fileprivate enum CompatibilityCandidate: Sendable {
+        case unchanged
+        case refreshManifest(CompatibilityManifest)
+        case remove
+        case staged(URL, CompatibilityManifest)
+    }
+
+    nonisolated fileprivate static func prepareCompatibilityCandidate(
+        item: WallpaperItem?,
+        directory: URL,
+        destination: URL,
+        manifest: URL
+    ) throws -> CompatibilityCandidate {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard let item, case .video(let reference) = item.source else { return .remove }
+
+        let access = BookmarkAccess.resolve(reference)
+        defer { withExtendedLifetime(access) {} }
+        let source = access.url
+        guard fileManager.fileExists(atPath: source.path) else { throw VideoInspectionError.missing }
+        let sourceValues = try source.resourceValues(forKeys: [.isRegularFileKey, .isReadableKey])
+        guard sourceValues.isRegularFile == true, sourceValues.isReadable != false else {
+            throw VideoInspectionError.unreadable
+        }
+        let signature = try compatibilitySignature(for: source)
+        if filesShareStorage(source, destination) {
+            return manifestMatches(signature, at: manifest) ? .unchanged : .refreshManifest(signature)
+        }
+        if copiedFilesAppearIdentical(source, destination, manifest: manifest, signature: signature) {
+            return .unchanged
+        }
+
+        let staged = directory.appendingPathComponent(".current-\(UUID().uuidString).mov")
+        do {
+            do {
+                try fileManager.linkItem(at: source, to: staged)
+            } catch {
+                // Cross-volume media cannot be hard-linked. FileManager uses APFS cloning where
+                // available; otherwise this is the one explicit compatibility copy the UI discloses.
+                try fileManager.copyItem(at: source, to: staged)
+            }
+            return .staged(staged, signature)
+        } catch {
+            try? fileManager.removeItem(at: staged)
+            throw error
+        }
+    }
+
+    nonisolated fileprivate static func commitCompatibilityCandidate(
+        _ candidate: CompatibilityCandidate,
+        destination: URL,
+        manifest: URL
+    ) throws {
+        let fileManager = FileManager.default
+        switch candidate {
+        case .unchanged:
+            return
+        case .refreshManifest(let signature):
+            try removeSafeFileIfPresent(at: manifest)
+            let data = try JSONEncoder().encode(signature)
+            try data.write(to: manifest, options: [.atomic, .completeFileProtectionUnlessOpen])
+        case .remove:
+            try removeSafeFileIfPresent(at: destination)
+            try removeSafeFileIfPresent(at: manifest)
+        case .staged(let staged, let signature):
+            defer { try? fileManager.removeItem(at: staged) }
+            if pathEntryExists(at: manifest) {
+                try validateSafeFile(at: manifest)
+            }
+            try CompatibilityFileTransaction.install(stagedFile: staged, at: destination)
+            try removeSafeFileIfPresent(at: manifest)
+            let data = try JSONEncoder().encode(signature)
+            try data.write(to: manifest, options: [.atomic, .completeFileProtectionUnlessOpen])
+        }
+    }
+
+    nonisolated private static func copiedFilesAppearIdentical(
+        _ source: URL,
+        _ destination: URL,
+        manifest: URL,
+        signature: CompatibilityManifest
+    ) -> Bool {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: destination.path),
+            let sourceValues = try? source.resourceValues(forKeys: [
+                .fileResourceIdentifierKey, .fileSizeKey, .contentModificationDateKey,
+            ]),
+            let destinationValues = try? destination.resourceValues(
+                forKeys: [.fileResourceIdentifierKey, .fileSizeKey, .contentModificationDateKey])
+        else { return false }
+
+        guard sourceValues.fileSize == destinationValues.fileSize,
+            sourceValues.contentModificationDate == destinationValues.contentModificationDate,
+            manifestMatches(signature, at: manifest)
+        else { return false }
+        return true
+    }
+
+    nonisolated private static func manifestMatches(
+        _ signature: CompatibilityManifest, at manifest: URL
+    ) -> Bool {
+        guard let data = try? Data(contentsOf: manifest),
+            let stored = try? JSONDecoder().decode(CompatibilityManifest.self, from: data)
+        else { return false }
+        return stored == signature
+    }
+
+    nonisolated private static func filesShareStorage(_ lhs: URL, _ rhs: URL) -> Bool {
+        guard let left = try? lhs.resourceValues(forKeys: [.fileResourceIdentifierKey]),
+            let right = try? rhs.resourceValues(forKeys: [.fileResourceIdentifierKey]),
+            let leftID = left.fileResourceIdentifier as? AnyHashable,
+            let rightID = right.fileResourceIdentifier as? AnyHashable
+        else { return false }
+        return leftID == rightID
+    }
+
+    nonisolated private static func compatibilitySignature(for source: URL) throws -> CompatibilityManifest {
+        let values = try source.resourceValues(forKeys: [
+            .fileResourceIdentifierKey, .fileSizeKey, .contentModificationDateKey,
+        ])
+        let identifier: String?
+        if let data = values.fileResourceIdentifier as? Data {
+            identifier = data.base64EncodedString()
+        } else if let value = values.fileResourceIdentifier {
+            identifier = String(describing: value)
+        } else {
+            identifier = nil
+        }
+        return CompatibilityManifest(
+            sourcePath: source.standardizedFileURL.path,
+            resourceIdentifier: identifier,
+            fileSize: Int64(values.fileSize ?? 0),
+            modificationDate: values.contentModificationDate
+        )
+    }
+
+    nonisolated private static func validateSafeFile(at url: URL) throws {
+        let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard let type = attributes[.type] as? FileAttributeType,
+            type == .typeRegular || type == .typeSymbolicLink
+        else { throw ManagerError.unsafeCompatibilityPath }
+    }
+
+    nonisolated private static func removeSafeFileIfPresent(at url: URL) throws {
+        do {
+            try validateSafeFile(at: url)
+        } catch let error as CocoaError {
+            if error.code == .fileReadNoSuchFile { return }
+            throw error
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
+            return
+        }
+        try FileManager.default.removeItem(at: url)
+    }
+
+    nonisolated private static func removeOrphanedCandidates(in directory: URL) {
+        let fileManager = FileManager.default
+        guard
+            let contents = try? fileManager.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil, options: [])
+        else { return }
+        for url in contents where url.lastPathComponent.hasPrefix(".current-") && url.pathExtension == "mov" {
+            try? removeSafeFileIfPresent(at: url)
         }
     }
 
     private func isOurCompanion(at url: URL) -> Bool {
-        Bundle(url: url)?.bundleIdentifier == "io.github.fourluckynikita.motionpaper.screensaver"
+        Self.isStructurallyValidCompanion(at: url)
+    }
+
+    nonisolated private static func isStructurallyValidCompanion(at url: URL) -> Bool {
+        guard let bundle = Bundle(url: url),
+            let markerURL = bundle.url(forResource: "MotionpaperOwnership", withExtension: "plist"),
+            let markerData = try? Data(contentsOf: markerURL),
+            let marker = try? PropertyListSerialization.propertyList(from: markerData, format: nil)
+                as? [String: Any]
+        else { return false }
+        return bundle.bundleIdentifier == "io.github.fourluckynikita.motionpaper.screensaver"
+            && bundle.object(forInfoDictionaryKey: "NSPrincipalClass") as? String
+                == "MotionpaperScreenSaverView"
+            && bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String
+                == "MotionpaperScreenSaver"
+            && bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "BNDL"
+            && bundle.executableURL != nil
+            && marker["OwnerIdentifier"] as? String == "io.github.fourluckynikita.motionpaper"
+            && marker["FormatVersion"] as? Int == 1
+    }
+
+    nonisolated private static func bundleFingerprint(at url: URL) -> String? {
+        guard isStructurallyValidCompanion(at: url),
+            let executable = Bundle(url: url)?.executableURL,
+            let data = try? Data(contentsOf: executable, options: .mappedIfSafe)
+        else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated private static func pathEntryExists(at url: URL) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)) != nil
+    }
+}
+
+fileprivate struct CompatibilityManifest: Codable, Equatable, Sendable {
+    let sourcePath: String
+    let resourceIdentifier: String?
+    let fileSize: Int64
+    let modificationDate: Date?
+}
+
+/// Serializes potentially large cross-volume copies so rapid wallpaper changes
+/// never launch several competing copies. The manager's generation check still
+/// ensures only the newest completed candidate can be committed.
+private actor CompatibilityStager {
+    func prepare(
+        item: WallpaperItem?,
+        directory: URL,
+        destination: URL,
+        manifest: URL
+    ) throws -> LockScreenManager.CompatibilityCandidate {
+        try LockScreenManager.prepareCompatibilityCandidate(
+            item: item, directory: directory, destination: destination, manifest: manifest)
     }
 }
