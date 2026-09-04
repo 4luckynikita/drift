@@ -2,6 +2,46 @@ import AppKit
 import CoreGraphics
 import MotionpaperCore
 
+private final class ObserverBag: @unchecked Sendable {
+    private let center: NotificationCenter
+    private let lock = NSLock()
+    private var observers: [NSObjectProtocol] = []
+    private var isInvalidated = false
+
+    init(center: NotificationCenter) {
+        self.center = center
+    }
+
+    func append(_ observer: NSObjectProtocol) {
+        lock.lock()
+        guard !isInvalidated else {
+            lock.unlock()
+            center.removeObserver(observer)
+            return
+        }
+        observers.append(observer)
+        lock.unlock()
+    }
+
+    func invalidate() {
+        lock.lock()
+        guard !isInvalidated else {
+            lock.unlock()
+            return
+        }
+        isInvalidated = true
+        let registeredObservers = observers
+        observers.removeAll()
+        lock.unlock()
+
+        registeredObservers.forEach(center.removeObserver)
+    }
+
+    deinit {
+        invalidate()
+    }
+}
+
 @MainActor
 final class WallpaperCoordinator {
     var onDisplaysChanged: (([DisplaySnapshot]) -> Void)?
@@ -14,8 +54,8 @@ final class WallpaperCoordinator {
     private var failedSourceIDs: Set<UUID> = []
     private var sourceRetryWork: [UUID: DispatchWorkItem] = [:]
     private var currentState = PersistedState()
-    private var defaultObservers: [NSObjectProtocol] = []
-    private var workspaceObservers: [NSObjectProtocol] = []
+    private let defaultObservers = ObserverBag(center: .default)
+    private let workspaceObservers = ObserverBag(center: NSWorkspace.shared.notificationCenter)
     private var displayRefreshWork: DispatchWorkItem?
     private var applyGeneration = UUID()
     private var inactivityReasons: Set<InactivityReason> = []
@@ -29,8 +69,8 @@ final class WallpaperCoordinator {
     }
 
     deinit {
-        defaultObservers.forEach { NotificationCenter.default.removeObserver($0) }
-        workspaceObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        defaultObservers.invalidate()
+        workspaceObservers.invalidate()
     }
 
     func start(with state: PersistedState, activateWallpaper: Bool) {

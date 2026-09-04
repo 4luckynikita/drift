@@ -14,7 +14,7 @@ public struct DiagnosticEvent: Codable, Identifiable, Sendable {
     }
 }
 
-public final class DiagnosticsLog {
+public final class DiagnosticsLog: @unchecked Sendable {
     public static let shared = DiagnosticsLog()
     private let lock = NSLock()
     private var storage: [DiagnosticEvent] = []
