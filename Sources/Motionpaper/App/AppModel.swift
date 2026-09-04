@@ -338,7 +338,7 @@ final class AppModel: ObservableObject {
                         kind: .info,
                         title: "Companion installed",
                         message:
-                            "Select Motionpaper in Wallpaper settings, then lock your Mac to test it. Lid-wake remains untested on this macOS build."
+                            "Select Motionpaper in Wallpaper settings, then use Start Selected Screen Saver for a deterministic test. Control–Command–Q may show Tahoe's static system wallpaper. Authentication and lid-wake remain untested on this macOS build."
                     )
                 } catch {
                     notice = AppNotice(
@@ -351,6 +351,20 @@ final class AppModel: ObservableObject {
             }
         } catch {
             notice = AppNotice(kind: .error, title: "Installation failed", message: error.localizedDescription)
+        }
+    }
+
+    func startSelectedScreenSaver() {
+        Task {
+            do {
+                try await lockScreenManager.startSelectedScreenSaver()
+            } catch {
+                notice = AppNotice(
+                    kind: .error,
+                    title: "Screen saver could not start",
+                    message: error.localizedDescription
+                )
+            }
         }
     }
 

@@ -7,16 +7,22 @@ import MotionpaperCore
 final class LockScreenManager: ObservableObject {
     enum ManagerError: LocalizedError {
         case companionMissing
+        case companionNotInstalled
         case invalidBundle
         case destinationOccupied
+        case screenSaverEngineMissing
         case unsafeCompatibilityPath
 
         var errorDescription: String? {
             switch self {
             case .companionMissing: "The Motionpaper screen saver is missing from this app build."
+            case .companionNotInstalled:
+                "Install the Motionpaper screen saver companion before starting it."
             case .invalidBundle: "The embedded screen saver failed validation and was not installed."
             case .destinationOccupied:
                 "A screen saver named Motionpaper.saver already exists but was not installed by Motionpaper. It was left untouched."
+            case .screenSaverEngineMissing:
+                "The macOS Screen Saver Engine could not be found at its expected system location."
             case .unsafeCompatibilityPath:
                 "Motionpaper found an unexpected item at its compatibility-media path and left it untouched."
             }
@@ -33,6 +39,8 @@ final class LockScreenManager: ObservableObject {
     let lockScreenDirectory: URL
     let compatibilityMovieURL: URL
     let compatibilityManifestURL: URL
+    private let screenSaverEngineURL = URL(
+        fileURLWithPath: "/System/Library/CoreServices/ScreenSaverEngine.app", isDirectory: true)
     private var synchronizationGeneration: UInt = 0
     private var synchronizationCount = 0
     private let stager = CompatibilityStager()
@@ -164,6 +172,35 @@ final class LockScreenManager: ObservableObject {
     func openSystemSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Starts the user's currently selected screen saver through Apple's system
+    /// engine. Whether authentication is required is controlled exclusively by
+    /// the user's “Require password after screen saver begins” setting.
+    func startSelectedScreenSaver() async throws {
+        refreshStatus()
+        guard isInstalled else { throw ManagerError.companionNotInstalled }
+        guard let engineBundle = Bundle(url: screenSaverEngineURL),
+            engineBundle.bundleIdentifier == "com.apple.ScreenSaver.Engine",
+            engineBundle.executableURL != nil
+        else { throw ManagerError.screenSaverEngineMissing }
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.createsNewApplicationInstance = true
+        try await withCheckedThrowingContinuation {
+            (continuation: CheckedContinuation<Void, Error>) in
+            NSWorkspace.shared.openApplication(
+                at: screenSaverEngineURL,
+                configuration: configuration
+            ) { _, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume()
+                }
+            }
         }
     }
 

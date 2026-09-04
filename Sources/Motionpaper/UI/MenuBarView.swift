@@ -16,7 +16,6 @@ struct MenuBarView: View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
                 WallpaperArtwork(item: current, isPaused: true)
-                    .frame(height: 146)
                 LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 5) {
                     StatusPill(status: model.playbackStatus)
@@ -26,6 +25,8 @@ struct MenuBarView: View {
                 }
                 .padding(15)
             }
+            .frame(height: 146)
+            .clipped()
 
             VStack(spacing: 13) {
                 HStack(spacing: 10) {
@@ -50,6 +51,20 @@ struct MenuBarView: View {
                     .buttonStyle(.bordered)
                 }
                 .controlSize(.large)
+
+                Button {
+                    closePopover()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        model.startSelectedScreenSaver()
+                    }
+                } label: {
+                    Label("Start Selected Screen Saver", systemImage: "lock.display")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .help(
+                    "Starts the saver selected in System Settings; macOS locks according to your Require Password setting."
+                )
 
                 VStack(alignment: .leading, spacing: 7) {
                     Text("QUICK SWITCH").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)

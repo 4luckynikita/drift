@@ -26,7 +26,7 @@ struct LockScreenView: View {
                         Text("EXPERIMENTAL · MANUAL LOCK AND LID-WAKE UNTESTED ON macOS 26.5.1")
                             .font(.caption.bold())
                         Text(
-                            "Apple routes manual Lock Screen through the configured screen saver, but Motionpaper's presentation at manual lock and immediately after opening the lid both need physical confirmation on this Mac."
+                            "On Tahoe, Control–Command–Q may keep showing the static system wallpaper. Start Selected Screen Saver is the deterministic experimental path: it launches the selected saver through macOS, which locks according to your Require Password setting. Authentication presentation and lid-wake still need physical confirmation."
                         )
                         .font(.callout)
                     }
@@ -76,9 +76,14 @@ struct LockScreenView: View {
 
                         HStack {
                             if manager.isInstalled {
+                                Button {
+                                    model.startSelectedScreenSaver()
+                                } label: {
+                                    Label("Start Selected Screen Saver", systemImage: "lock.display")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(MotionpaperStyle.accent)
                                 Button("Open Wallpaper Settings") { manager.openSystemSettings() }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(MotionpaperStyle.accent)
                                 if manager.needsUpdate {
                                     Button("Update Companion…") { confirmInstall = true }
                                 }
@@ -118,14 +123,28 @@ struct LockScreenView: View {
                         text:
                             "Choose the all-displays video in Motionpaper and wait for preparation to finish. It is staged at the disclosed compatibility location."
                     )
-                    InstructionRow(number: 3, text: "Choose Apple menu › Lock Screen (or press Control–Command–Q).")
+                    InstructionRow(
+                        number: 3,
+                        text:
+                            "Click Start Selected Screen Saver above. This asks Apple's ScreenSaverEngine to start whichever saver is selected; it does not modify your password policy."
+                    )
                     InstructionRow(
                         number: 4,
                         text:
-                            "After verifying manual lock, close and reopen the lid to test the explicitly unverified wake path."
+                            "macOS requires authentication according to System Settings › Lock Screen › Require Password. This test Mac is set to Immediately."
                     )
                     InstructionRow(
                         number: 5,
+                        text:
+                            "Test Control–Command–Q separately. Tahoe may show the static system wallpaper there even when the explicit screen-saver path works."
+                    )
+                    InstructionRow(
+                        number: 6,
+                        text:
+                            "After verifying the explicit path, close and reopen the lid to test the separately unverified wake path."
+                    )
+                    InstructionRow(
+                        number: 7,
                         text:
                             "Before uninstalling, select and preview a different screen saver to avoid macOS caching a removed legacy module."
                     )

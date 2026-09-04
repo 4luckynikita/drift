@@ -29,8 +29,7 @@ final class StatusBarController: NSObject {
 
         popover.behavior = .transient
         popover.animates = true
-        popover.contentSize = NSSize(width: 350, height: 520)
-        popover.contentViewController = NSHostingController(
+        let hostingController = NSHostingController(
             rootView: MenuBarView(
                 model: model,
                 openStudio: openStudio,
@@ -38,6 +37,8 @@ final class StatusBarController: NSObject {
                 closePopover: { [weak popover] in popover?.performClose(nil) }
             )
         )
+        hostingController.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hostingController
         statusObservation = model.$notice.combineLatest(model.$playbackStatus).sink {
             [weak button = item.button] notice, status in
             let symbol: String

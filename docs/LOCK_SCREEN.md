@@ -18,17 +18,18 @@ Choosing **Install Companion** in Motionpaper copies it for the current user to:
 
 The app does not select the screen saver on your behalf. After installation, open **System Settings → Wallpaper → Screen Saver** and select Motionpaper manually.
 
-Apple documents both [how to lock the screen](https://support.apple.com/guide/mac-help/mchl8e8b6a34/mac) and that choosing **Apple menu → Lock Screen** [starts the configured screen saver](https://support.apple.com/guide/mac-help/mchl4b68853d/mac). Legacy `.saver` modules remain hosted through macOS's compatibility path, but their presentation around the authentication UI remains controlled by macOS.
+Apple documents [how to lock the screen](https://support.apple.com/guide/mac-help/mchl8e8b6a34/mac) and [how to start a configured screen saver](https://support.apple.com/guide/mac-help/mchl4b68853d/mac). On Tahoe, Control–Command–Q may keep showing the static system wallpaper instead of immediately presenting a third-party saver. Legacy `.saver` modules remain hosted through macOS's compatibility path, and their presentation around the authentication UI remains controlled by macOS.
 
 ## Expected behavior
 
 The intended path is:
 
-1. A user is signed in and Motionpaper.saver is selected in System Settings.
-2. The Mac is locked manually, for example with Control–Command–Q.
-3. macOS starts the configured screen saver.
-4. Motionpaper.saver renders the staged all-displays video silently with aspect fill. If the all-displays choice is one of Motionpaper's procedural scenes—or no staged video is usable—the saver shows its own built-in animated fallback.
-5. macOS may place, blur, replace, or otherwise compose its authentication UI above that animation.
+1. A user is signed in, Motionpaper.saver is installed, and Motionpaper is selected in System Settings.
+2. The user chooses **Start Selected Screen Saver** in Motionpaper.
+3. Motionpaper validates its companion and asks Apple's `/System/Library/CoreServices/ScreenSaverEngine.app` to start the currently selected screen saver.
+4. macOS applies the user's **Require password after screen saver begins** setting. It is set to **Immediately** on the test Mac; Motionpaper neither reads nor changes that security policy.
+5. Motionpaper.saver renders the staged all-displays video silently with aspect fill. If the all-displays choice is one of Motionpaper's procedural scenes—or no staged video is usable—the saver shows its own built-in animated fallback.
+6. macOS may place, blur, replace, or otherwise compose its authentication UI above that animation.
 
 The screen saver is a separate macOS-hosted process. The main Motionpaper app does not need to remain visually open, and it never draws over password fields or authentication controls.
 
@@ -91,11 +92,12 @@ Perform this test only after reviewing the system-change section above:
 2. Choose **Install Companion** and confirm that the app reports the per-user destination.
 3. Open System Settings and select Motionpaper under **Wallpaper → Screen Saver**.
 4. Use the system Preview control first. Confirm on the main display that animation is silent and exits immediately on input. Treat secondary-display rendering as a separate, unverified result on macOS 26.
-5. Save work, then press Control–Command–Q.
+5. Save work, then choose **Start Selected Screen Saver** in Motionpaper. This starts the selected saver through Apple's system engine; it does not change the password requirement.
 6. Record whether animation remains visible before and while the authentication UI appears. Do not include a visible password or private notification content in a bug-report recording.
-7. Unlock and confirm that desktop playback resumes once, without duplicate windows.
-8. Sleep the Mac, wake it by opening the lid, and record that result separately as **untested lid-wake behavior**.
-9. Select a different screen saver in System Settings, then choose **Uninstall Companion** in Motionpaper. Verify that `~/Library/Screen Savers/Motionpaper.saver` no longer exists and that the replacement still works.
+7. Unlock, then test Control–Command–Q separately. Record a static system wallpaper on this path as a Tahoe composition result, not as proof that the explicit screen-saver path failed.
+8. Confirm that desktop playback resumes once, without duplicate windows.
+9. Sleep the Mac, wake it by opening the lid, and record that result separately as **untested lid-wake behavior**.
+10. Select a different screen saver in System Settings, then choose **Uninstall Companion** in Motionpaper. Verify that `~/Library/Screen Savers/Motionpaper.saver` no longer exists and that the replacement still works.
 
 Include the Mac model, exact macOS build, display layout, manual-lock result, and lid-wake result in a report. Do not attach personal wallpaper media; use a synthetic sample if the source itself matters.
 
@@ -113,9 +115,9 @@ Include the Mac model, exact macOS build, display layout, manual-lock result, an
 
 These are reported macOS 26 legacy-saver host failures, not supported behavior. Select another screen saver, preview it and exit, then quit and reopen System Settings before reselecting Motionpaper. If the host remains stuck, reboot. Do not repeatedly install copies or use private process-killing workarounds. See the [macOS 26 Screen Saver issues thread](https://developer.apple.com/forums/thread/787444) acknowledged by Apple Developer Technical Support.
 
-### Preview works but the password screen is static
+### Preview works but Control–Command–Q is static
 
-That can be a macOS composition decision. Test manual lock separately from lid wake and report the exact version and path. Do not disable SIP, change protected files, or install third-party login-window modifications to work around it.
+Use Motionpaper's **Start Selected Screen Saver** action and test Control–Command–Q separately. The latter may continue to show Tahoe's static system wallpaper. The explicit action starts the selected saver, while macOS decides whether and when to require authentication from the user's Lock Screen settings. Report the exact macOS version and which path you tested. Do not disable SIP, change protected files, or install third-party login-window modifications to work around it.
 
 ### The saver uses the fallback
 
