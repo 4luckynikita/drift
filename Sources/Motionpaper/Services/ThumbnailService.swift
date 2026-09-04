@@ -3,7 +3,8 @@ import AppKit
 import Foundation
 import MotionpaperCore
 
-actor ThumbnailService {
+@MainActor
+final class ThumbnailService {
     static let shared = ThumbnailService()
     private var memory: [UUID: NSImage] = [:]
 

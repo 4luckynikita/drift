@@ -68,34 +68,82 @@ struct SceneArtwork: View {
 
     private func canvas(time: Double) -> some View {
         Canvas(opaque: true, colorMode: .extendedLinear, rendersAsynchronously: true) { context, size in
-            let palette = scene.swiftUIPalette
-            context.fill(
-                Path(CGRect(origin: .zero, size: size)),
-                with: .linearGradient(
-                    Gradient(colors: [palette.background, palette.background.opacity(0.86), .black]),
-                    startPoint: .zero,
-                    endPoint: CGPoint(x: size.width, y: size.height)
-                )
+            SceneArtworkRenderer.draw(
+                in: &context,
+                size: size,
+                time: time,
+                palette: scene.swiftUIPalette
             )
-
-            for index in 0..<3 {
-                let phase = time * (0.08 + Double(index) * 0.013) + Double(index) * 2.2
-                let center = CGPoint(
-                    x: size.width * (0.5 + 0.42 * sin(phase * 1.11 + Double(index))),
-                    y: size.height * (0.5 + 0.44 * cos(phase * 0.87 + Double(index)))
-                )
-                let radius = max(size.width, size.height) * (0.68 + Double(index) * 0.10)
-                context.fill(
-                    Path(CGRect(origin: .zero, size: size)),
-                    with: .radialGradient(
-                        Gradient(colors: [palette.glows[index], palette.glows[index].opacity(0)]),
-                        center: center,
-                        startRadius: 0,
-                        endRadius: radius
-                    )
-                )
-            }
         }
+    }
+}
+
+private struct ScenePalette {
+    let background: Color
+    let glows: [Color]
+}
+
+private enum SceneArtworkRenderer {
+    static func draw(
+        in context: inout GraphicsContext,
+        size: CGSize,
+        time: Double,
+        palette: ScenePalette
+    ) {
+        let bounds = Path(CGRect(origin: .zero, size: size))
+        drawBackground(in: &context, bounds: bounds, size: size, color: palette.background)
+
+        for (index, color) in palette.glows.enumerated() {
+            drawGlow(
+                in: &context,
+                bounds: bounds,
+                size: size,
+                time: time,
+                index: index,
+                color: color
+            )
+        }
+    }
+
+    private static func drawBackground(
+        in context: inout GraphicsContext,
+        bounds: Path,
+        size: CGSize,
+        color: Color
+    ) {
+        let gradient = Gradient(colors: [color, color.opacity(0.86), .black])
+        let endPoint = CGPoint(x: size.width, y: size.height)
+        context.fill(
+            bounds,
+            with: .linearGradient(gradient, startPoint: .zero, endPoint: endPoint)
+        )
+    }
+
+    private static func drawGlow(
+        in context: inout GraphicsContext,
+        bounds: Path,
+        size: CGSize,
+        time: Double,
+        index: Int,
+        color: Color
+    ) {
+        let offset = Double(index)
+        let phase = time * (0.08 + offset * 0.013) + offset * 2.2
+        let center = CGPoint(
+            x: size.width * (0.5 + 0.42 * sin(phase * 1.11 + offset)),
+            y: size.height * (0.5 + 0.44 * cos(phase * 0.87 + offset))
+        )
+        let radius = max(size.width, size.height) * (0.68 + offset * 0.10)
+        let gradient = Gradient(colors: [color, color.opacity(0)])
+        context.fill(
+            bounds,
+            with: .radialGradient(
+                gradient,
+                center: center,
+                startRadius: 0,
+                endRadius: radius
+            )
+        )
     }
 }
 
@@ -193,30 +241,30 @@ struct FeatureLabel: View {
 }
 
 extension ProceduralScene {
-    fileprivate var swiftUIPalette: (background: Color, glows: [Color]) {
+    fileprivate var swiftUIPalette: ScenePalette {
         switch self {
         case .aurora:
-            return (
-                Color(red: 0.025, green: 0.028, blue: 0.09),
-                [
+            return ScenePalette(
+                background: Color(red: 0.025, green: 0.028, blue: 0.09),
+                glows: [
                     Color(red: 0.48, green: 0.22, blue: 1.0).opacity(0.84),
                     Color(red: 0.08, green: 0.58, blue: 1.0).opacity(0.68),
                     Color(red: 1.0, green: 0.28, blue: 0.42).opacity(0.52),
                 ]
             )
         case .horizon:
-            return (
-                Color(red: 0.06, green: 0.02, blue: 0.07),
-                [
+            return ScenePalette(
+                background: Color(red: 0.06, green: 0.02, blue: 0.07),
+                glows: [
                     Color(red: 1.0, green: 0.22, blue: 0.14).opacity(0.78),
                     Color(red: 1.0, green: 0.68, blue: 0.14).opacity(0.62),
                     Color(red: 0.52, green: 0.17, blue: 0.92).opacity(0.55),
                 ]
             )
         case .tide:
-            return (
-                Color(red: 0.008, green: 0.024, blue: 0.06),
-                [
+            return ScenePalette(
+                background: Color(red: 0.008, green: 0.024, blue: 0.06),
+                glows: [
                     Color(red: 0.02, green: 0.48, blue: 0.74).opacity(0.70),
                     Color(red: 0.22, green: 0.82, blue: 0.9).opacity(0.50),
                     Color(red: 0.30, green: 0.20, blue: 0.82).opacity(0.62),

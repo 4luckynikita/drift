@@ -264,7 +264,7 @@ final class AppModel: ObservableObject {
             assignment.wallpaperID == item.id ? state.globalAssignment : assignment
         }
         coordinator.invalidateSource(id: item.id)
-        Task { await ThumbnailService.shared.evict(item.id) }
+        ThumbnailService.shared.evict(item.id)
         persistAndApply()
         synchronizeLockScreenIfInstalled()
     }
@@ -298,7 +298,7 @@ final class AppModel: ObservableObject {
                     ))
                 state.importedWallpapers[currentIndex].metadata = inspected.metadata
                 coordinator.invalidateSource(id: item.id)
-                await ThumbnailService.shared.evict(item.id)
+                ThumbnailService.shared.evict(item.id)
                 persistAndApply()
                 synchronizeLockScreenIfInstalled()
             } catch {
