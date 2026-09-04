@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/4luckynikita/motionpaper/security/advisories/new
+    about: Send security reports privately; never post exploit details in an issue.
+  - name: Lock Screen limitations
+    url: https://github.com/4luckynikita/motionpaper/blob/main/docs/LOCK_SCREEN.md
+    about: Review the experimental companion's supported boundary and test procedure.

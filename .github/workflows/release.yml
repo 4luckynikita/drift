@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MOTIONPAPER_BUILD_NUMBER: ${{ github.run_number }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Derive version
+        id: version
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf 'Invalid release tag: %s\n' "${GITHUB_REF_NAME}" >&2
+            exit 64
+          fi
+          printf 'version=%s\n' "${version}" >> "${GITHUB_OUTPUT}"
+
+      - name: Lint
+        run: make lint
+
+      - name: Test, build, verify, and package
+        env:
+          MOTIONPAPER_VERSION: ${{ steps.version.outputs.version }}
+        run: ./Scripts/package-release.sh
+
+      - name: Publish GitHub release
+        env:
+          RELEASE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          sed "s/@VERSION@/${RELEASE_VERSION}/g" \
+            .github/RELEASE_NOTES.md > "${RUNNER_TEMP}/motionpaper-release-notes.md"
+          gh release create "${GITHUB_REF_NAME}" \
+            build/Artifacts/Motionpaper-"${RELEASE_VERSION}"-macOS-universal.zip \
+            build/Artifacts/Motionpaper-"${RELEASE_VERSION}"-macOS-universal.zip.sha256 \
+            --notes-file "${RUNNER_TEMP}/motionpaper-release-notes.md" \
+            --title "Motionpaper ${RELEASE_VERSION}"

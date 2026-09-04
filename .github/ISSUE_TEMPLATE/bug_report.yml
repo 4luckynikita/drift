@@ -1,0 +1,113 @@
+name: Bug report
+description: Report a reproducible problem with Motionpaper
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Search existing issues first.
+
+        **Do not include a vulnerability, private video, password screen, username, full local path, or device serial number here.** Report security issues through the [private security process](https://github.com/4luckynikita/motionpaper/blob/main/SECURITY.md).
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Where did the problem occur?
+      options:
+        - Desktop playback
+        - Multiple displays
+        - Library or import
+        - Menu bar or settings
+        - Sleep, wake, lock, or power policy
+        - Lock Screen companion (experimental)
+        - Launch at Login
+        - Build or packaging
+        - Accessibility
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Motionpaper version
+      description: Use the About view or release tag. Include the commit for a source build.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      description: Include the full version and build number from About This Mac when possible.
+      placeholder: "macOS 26.5.1 (build …)"
+    validations:
+      required: true
+
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac and display setup
+      description: Mac model/chip plus display resolutions, orientations, refresh rates, and mirroring. Do not include serial numbers.
+      placeholder: "14-inch M3 Pro; built-in 3024×1964 at 120 Hz + 4K landscape display at 60 Hz"
+    validations:
+      required: true
+
+  - type: textarea
+    id: source
+    attributes:
+      label: Source characteristics
+      description: If media is involved, list container, codec, dimensions, nominal frame rate, duration, and whether it is local/removable/cloud-backed. Do not upload private media.
+      placeholder: "MOV, HEVC, 3840×2160, 60 fps, 12 seconds, local SSD"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start from a known state and include every action needed to see the problem.
+      placeholder: |
+        1. Assign the same video to all displays
+        2. Mirror the external display
+        3. Stop mirroring
+        4. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include frequency and whether Motionpaper recovered by itself.
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted logs or visual evidence
+      description: Paste only the relevant portion. Review every attachment for paths, names, notifications, and other private data.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I reproduced this on the newest release or current main branch.
+          required: true
+        - label: I searched for an existing issue.
+          required: true
+        - label: I removed private media, credentials, usernames, paths, and serial numbers from this report.
+          required: true
+        - label: This is not a security vulnerability.
+          required: true

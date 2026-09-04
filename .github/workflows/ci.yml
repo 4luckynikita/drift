@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: macos-14
+    timeout-minutes: 20
+    env:
+      MOTIONPAPER_BUILD_NUMBER: ${{ github.run_number }}
+      MOTIONPAPER_VERSION: 1.0.${{ github.run_number }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Lint
+        run: make lint
+
+      - name: Test
+        run: make test
+
+      - name: Build universal app
+        run: make build
+
+      - name: Verify app
+        run: MOTIONPAPER_SKIP_TESTS=1 MOTIONPAPER_REQUIRE_SCREENSAVER=1 ./Scripts/verify.sh
+
+      - name: Package CI artifact
+        run: MOTIONPAPER_SKIP_BUILD=1 MOTIONPAPER_SKIP_TESTS=1 ./Scripts/package-release.sh
+
+      - name: Upload universal app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Motionpaper-${{ github.sha }}
+          path: build/Artifacts/*
+          if-no-files-found: error
+          retention-days: 14
