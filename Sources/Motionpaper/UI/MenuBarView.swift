@@ -1,0 +1,106 @@
+import AppKit
+import MotionpaperCore
+import SwiftUI
+
+struct MenuBarView: View {
+    @ObservedObject var model: AppModel
+    let openStudio: (StudioSection) -> Void
+    let showOnboarding: () -> Void
+    let closePopover: () -> Void
+
+    private var current: WallpaperItem {
+        model.currentWallpaper ?? WallpaperItem.builtIns[0]
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack(alignment: .bottomLeading) {
+                WallpaperArtwork(item: current, isPaused: model.state.preferences.isPaused)
+                    .frame(height: 146)
+                LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 5) {
+                    StatusPill(status: model.playbackStatus)
+                    Text(current.title)
+                        .font(.title2.bold())
+                        .lineLimit(1)
+                }
+                .padding(15)
+            }
+
+            VStack(spacing: 13) {
+                HStack(spacing: 10) {
+                    Button {
+                        model.togglePause()
+                    } label: {
+                        Label(
+                            model.state.preferences.isPaused ? "Resume" : "Pause",
+                            systemImage: model.state.preferences.isPaused ? "play.fill" : "pause.fill"
+                        )
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MotionpaperStyle.accent)
+
+                    Button {
+                        closePopover()
+                        model.importUsingPanel()
+                    } label: {
+                        Label("Import", systemImage: "plus")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .controlSize(.large)
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("QUICK SWITCH").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
+                    ForEach(Array(model.wallpapers.prefix(4))) { item in
+                        Button {
+                            model.setWallpaper(item)
+                        } label: {
+                            HStack(spacing: 10) {
+                                WallpaperArtwork(item: item, isPaused: true)
+                                    .frame(width: 46, height: 30)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                Text(item.title).lineLimit(1)
+                                Spacer()
+                                if item.id == current.id {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(MotionpaperStyle.accent)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Use \(item.title) on all displays")
+                    }
+                }
+
+                Divider()
+
+                Toggle(
+                    "Launch at Login",
+                    isOn: Binding(
+                        get: { model.state.preferences.launchAtLogin },
+                        set: { model.setLaunchAtLogin($0) }
+                    ))
+
+                HStack {
+                    Button("Open Motionpaper…") {
+                        closePopover()
+                        openStudio(.library)
+                    }
+                    .buttonStyle(.plain)
+                    Spacer()
+                    Button("Quit") { NSApp.terminate(nil) }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.secondary)
+                }
+                .font(.callout)
+            }
+            .padding(15)
+        }
+        .frame(width: 350)
+        .background(.regularMaterial)
+        .preferredColorScheme(.dark)
+    }
+}

@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+.swiftpm/
+/build/
+
+DerivedData/
+*.dSYM
+*.dSYM.zip
+*.xcarchive
+*.xcresult
+*.xcuserstate
+xcuserdata/
+
+.env
+.env.*
+!.env.example

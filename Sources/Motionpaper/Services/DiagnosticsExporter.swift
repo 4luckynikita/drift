@@ -1,0 +1,70 @@
+import AppKit
+import Foundation
+import MotionpaperCore
+
+@MainActor
+enum DiagnosticsExporter {
+    static func text(state: PersistedState, displays: [DisplaySnapshot], status: PlaybackStatus) -> String {
+        let process = ProcessInfo.processInfo
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
+        let architecture = process.processorCount > 0 ? machineArchitecture() : "unknown"
+        let displayLines = displays.map {
+            "- \($0.name): \(Int($0.pixelSize.width))×\(Int($0.pixelSize.height)) @ up to \($0.maximumFramesPerSecond) Hz"
+        }.joined(separator: "\n")
+        let mediaLines = state.importedWallpapers.map { item in
+            guard let metadata = item.metadata else { return "- Imported video: metadata unavailable" }
+            return
+                "- Imported video: \(metadata.width)×\(metadata.height), \(String(format: "%.2f", metadata.nominalFrameRate)) fps, \(metadata.codec), \(String(format: "%.1f", metadata.duration)) s"
+        }.joined(separator: "\n")
+        let eventLines = DiagnosticsLog.shared.events.suffix(100).map {
+            "- \(ISO8601DateFormatter().string(from: $0.date)) [\($0.level)] \($0.message)"
+        }.joined(separator: "\n")
+
+        return """
+            Motionpaper Diagnostics
+            =======================
+            Generated: \(ISO8601DateFormatter().string(from: Date()))
+            App version: \(version)
+            macOS: \(process.operatingSystemVersionString)
+            Architecture: \(architecture)
+            Playback status: \(status.label)
+            Energy profile: \(state.preferences.energyProfile.label)
+            Linked displays: \(state.preferences.linkDisplays)
+
+            Displays
+            --------
+            \(displayLines.isEmpty ? "- No active displays reported" : displayLines)
+
+            Media (paths and names redacted)
+            --------------------------------
+            \(mediaLines.isEmpty ? "- No imported media" : mediaLines)
+
+            Recent events
+            -------------
+            \(eventLines.isEmpty ? "- None" : eventLines)
+            """
+    }
+
+    static func export(state: PersistedState, displays: [DisplaySnapshot], status: PlaybackStatus) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "Motionpaper Diagnostics.txt"
+        panel.allowedContentTypes = [.plainText]
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try text(state: state, displays: displays, status: status).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    private static func machineArchitecture() -> String {
+        var info = utsname()
+        uname(&info)
+        let mirror = Mirror(reflecting: info.machine)
+        return mirror.children.reduce(into: "") { result, element in
+            guard let value = element.value as? Int8, value != 0 else { return }
+            result.append(Character(UnicodeScalar(UInt8(value))))
+        }
+    }
+}

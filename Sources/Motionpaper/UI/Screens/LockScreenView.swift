@@ -1,0 +1,175 @@
+import MotionpaperCore
+import SwiftUI
+
+struct LockScreenView: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject private var manager: LockScreenManager
+    @State private var confirmInstall = false
+    @State private var confirmUninstall = false
+
+    init(model: AppModel) {
+        self.model = model
+        self.manager = model.lockScreenManager
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                SectionHeader(
+                    title: "Lock Screen",
+                    subtitle: "Carry your wallpaper into macOS's authenticated lock experience."
+                )
+
+                HStack(alignment: .top, spacing: 13) {
+                    Image(systemName: "testtube.2").font(.title2)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("EXPERIMENTAL · LID-WAKE UNTESTED ON macOS 26.5.1")
+                            .font(.caption.bold())
+                        Text(
+                            "Manual Lock Screen uses macOS's screen-saver path and is expected to animate. Whether animation resumes behind the password prompt immediately after opening the lid needs physical confirmation on this Mac."
+                        )
+                        .font(.callout)
+                    }
+                }
+                .foregroundStyle(.orange)
+                .padding(16)
+                .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).stroke(Color.orange.opacity(0.28)) }
+
+                GlassPanel {
+                    VStack(alignment: .leading, spacing: 18) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Motionpaper Screen Saver").font(.title3.bold())
+                                Text(manager.isInstalled ? "Installed for this user" : "Not installed")
+                                    .font(.callout).foregroundStyle(manager.isInstalled ? .green : .secondary)
+                            }
+                            Spacer()
+                            Image(systemName: manager.isInstalled ? "checkmark.seal.fill" : "lock.desktopcomputer")
+                                .font(.system(size: 30))
+                                .foregroundStyle(manager.isInstalled ? .green : MotionpaperStyle.accent)
+                        }
+
+                        Text(
+                            "The companion is a universal, signed `.saver` bundle built with Apple's ScreenSaver framework. It receives a separate aspect-fill view for every display and strips audio before playback."
+                        )
+                        .font(.callout).foregroundStyle(.secondary)
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            PathDisclosure(
+                                symbol: "arrow.down.app",
+                                text: "Installs only to ~/Library/Screen Savers/Motionpaper.saver")
+                            PathDisclosure(
+                                symbol: "film",
+                                text:
+                                    "Stages the active video at ~/Library/Application Support/Motionpaper/Lock Screen/current.mov"
+                            )
+                            PathDisclosure(
+                                symbol: "person.crop.circle.badge.xmark",
+                                text: "Cannot animate FileVault, cold-boot, or logged-out login screens")
+                            PathDisclosure(
+                                symbol: "hand.raised",
+                                text:
+                                    "Never modifies SIP, loginwindow, authorization rules, or system wallpaper databases"
+                            )
+                        }
+
+                        HStack {
+                            if manager.isInstalled {
+                                Button("Open Wallpaper Settings") { manager.openSystemSettings() }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(MotionpaperStyle.accent)
+                                Button("Uninstall…", role: .destructive) { confirmUninstall = true }
+                            } else {
+                                Button("Review & Install…") { confirmInstall = true }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(MotionpaperStyle.accent)
+                            }
+                            Spacer()
+                            if manager.compatibilityCopySize > 0 {
+                                Text(
+                                    "Compatibility media: \(ByteCountFormatter.string(fromByteCount: manager.compatibilityCopySize, countStyle: .file))"
+                                )
+                                .font(.caption2).foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .padding(20)
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("HOW TO TEST").font(.caption.bold()).foregroundStyle(.secondary)
+                    InstructionRow(
+                        number: 1,
+                        text:
+                            "Install the companion, then select Motionpaper in System Settings › Wallpaper › Screen Saver."
+                    )
+                    InstructionRow(
+                        number: 2,
+                        text: "Choose a video in Motionpaper. It is mirrored into the disclosed compatibility location."
+                    )
+                    InstructionRow(number: 3, text: "Choose Apple menu › Lock Screen (or press Control–Command–Q).")
+                    InstructionRow(
+                        number: 4,
+                        text:
+                            "After verifying manual lock, close and reopen the lid to test the explicitly unverified wake path."
+                    )
+                }
+                .padding(.horizontal, 4)
+
+                Text(
+                    "Uninstalling moves the companion to Trash and removes Motionpaper's staged lock-screen video. Your original video is never altered."
+                )
+                .font(.caption).foregroundStyle(.tertiary)
+            }
+            .padding(28)
+            .frame(maxWidth: 880, alignment: .leading)
+        }
+        .confirmationDialog(
+            "Install experimental Lock Screen companion?",
+            isPresented: $confirmInstall,
+            titleVisibility: .visible
+        ) {
+            Button("Install for This User") { model.installLockScreenCompanion() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "This copies Motionpaper.saver into your user Library only. No administrator access or protected-system modification is used."
+            )
+        }
+        .confirmationDialog(
+            "Uninstall Lock Screen companion?",
+            isPresented: $confirmUninstall,
+            titleVisibility: .visible
+        ) {
+            Button("Move Companion to Trash", role: .destructive) { model.uninstallLockScreenCompanion() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Motionpaper will also remove its staged compatibility video. Your original media remains untouched.")
+        }
+    }
+}
+
+private struct PathDisclosure: View {
+    let symbol: String
+    let text: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 9) {
+            Image(systemName: symbol).foregroundStyle(MotionpaperStyle.accent).frame(width: 18)
+            Text(text).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+        }
+    }
+}
+
+private struct InstructionRow: View {
+    let number: Int
+    let text: String
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(number)").font(.caption.bold()).foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(MotionpaperStyle.accent, in: Circle())
+            Text(text).font(.callout).foregroundStyle(.secondary)
+        }
+    }
+}

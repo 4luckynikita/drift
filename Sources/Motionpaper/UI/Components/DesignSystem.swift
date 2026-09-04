@@ -1,0 +1,234 @@
+import AppKit
+import MotionpaperCore
+import SwiftUI
+
+enum MotionpaperStyle {
+    static let accent = Color(red: 0.53, green: 0.35, blue: 1.0)
+    static let coral = Color(red: 1.0, green: 0.38, blue: 0.45)
+    static let panel = Color.white.opacity(0.065)
+    static let border = Color.white.opacity(0.11)
+}
+
+struct MotionBackground: View {
+    var body: some View {
+        ZStack {
+            Color(nsColor: .windowBackgroundColor)
+            LinearGradient(
+                colors: [
+                    Color(red: 0.08, green: 0.06, blue: 0.17).opacity(0.58),
+                    Color.clear,
+                    Color(red: 0.05, green: 0.12, blue: 0.18).opacity(0.30),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct GlassPanel<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(MotionpaperStyle.border, lineWidth: 1)
+            }
+    }
+}
+
+struct SceneArtwork: View {
+    let scene: ProceduralScene
+    var isPaused = false
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 45, paused: isPaused || reduceMotion)) { timeline in
+            Canvas(opaque: true, colorMode: .extendedLinear, rendersAsynchronously: true) { context, size in
+                let time = timeline.date.timeIntervalSinceReferenceDate
+                let palette = scene.swiftUIPalette
+                context.fill(
+                    Path(CGRect(origin: .zero, size: size)),
+                    with: .linearGradient(
+                        Gradient(colors: [palette.background, palette.background.opacity(0.86), .black]),
+                        startPoint: .zero,
+                        endPoint: CGPoint(x: size.width, y: size.height)
+                    )
+                )
+
+                for index in 0..<3 {
+                    let phase =
+                        (isPaused || reduceMotion ? Double(index) : time * (0.08 + Double(index) * 0.013)) + Double(
+                            index) * 2.2
+                    let center = CGPoint(
+                        x: size.width * (0.5 + 0.42 * sin(phase * 1.11 + Double(index))),
+                        y: size.height * (0.5 + 0.44 * cos(phase * 0.87 + Double(index)))
+                    )
+                    let radius = max(size.width, size.height) * (0.68 + Double(index) * 0.10)
+                    context.fill(
+                        Path(CGRect(origin: .zero, size: size)),
+                        with: .radialGradient(
+                            Gradient(colors: [palette.glows[index], palette.glows[index].opacity(0)]),
+                            center: center,
+                            startRadius: 0,
+                            endRadius: radius
+                        )
+                    )
+                }
+            }
+        }
+        .overlay {
+            LinearGradient(colors: [.clear, .black.opacity(0.16)], startPoint: .top, endPoint: .bottom)
+        }
+        .accessibilityLabel("\(scene.name) animated wallpaper preview")
+    }
+}
+
+struct WallpaperArtwork: View {
+    let item: WallpaperItem
+    var isPaused = false
+    @State private var thumbnail: NSImage?
+
+    var body: some View {
+        ZStack {
+            switch item.source {
+            case .procedural(let scene):
+                SceneArtwork(scene: scene, isPaused: isPaused)
+            case .video:
+                if let thumbnail {
+                    Image(nsImage: thumbnail)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                } else {
+                    SceneArtwork(scene: .aurora, isPaused: true)
+                        .overlay { ProgressView().controlSize(.small) }
+                }
+            }
+        }
+        .clipped()
+        .task(id: item.id) {
+            if case .video = item.source {
+                thumbnail = await ThumbnailService.shared.image(for: item)
+            } else {
+                thumbnail = nil
+            }
+        }
+    }
+}
+
+struct StatusPill: View {
+    let status: PlaybackStatus
+
+    private var color: Color {
+        switch status {
+        case .playing: .green
+        case .preparing: .blue
+        case .failed: .red
+        case .resting: .orange
+        case .paused, .stopped: .secondary
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(color).frame(width: 7, height: 7)
+            Text(status.label)
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(.thinMaterial, in: Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Wallpaper status: \(status.label)")
+    }
+}
+
+struct SectionHeader: View {
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 28, weight: .bold, design: .rounded))
+            Text(subtitle).font(.callout).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct FeatureLabel: View {
+    let symbol: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 11) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(MotionpaperStyle.accent)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+extension ProceduralScene {
+    fileprivate var swiftUIPalette: (background: Color, glows: [Color]) {
+        switch self {
+        case .aurora:
+            return (
+                Color(red: 0.025, green: 0.028, blue: 0.09),
+                [
+                    Color(red: 0.48, green: 0.22, blue: 1.0).opacity(0.84),
+                    Color(red: 0.08, green: 0.58, blue: 1.0).opacity(0.68),
+                    Color(red: 1.0, green: 0.28, blue: 0.42).opacity(0.52),
+                ]
+            )
+        case .horizon:
+            return (
+                Color(red: 0.06, green: 0.02, blue: 0.07),
+                [
+                    Color(red: 1.0, green: 0.22, blue: 0.14).opacity(0.78),
+                    Color(red: 1.0, green: 0.68, blue: 0.14).opacity(0.62),
+                    Color(red: 0.52, green: 0.17, blue: 0.92).opacity(0.55),
+                ]
+            )
+        case .tide:
+            return (
+                Color(red: 0.008, green: 0.024, blue: 0.06),
+                [
+                    Color(red: 0.02, green: 0.48, blue: 0.74).opacity(0.70),
+                    Color(red: 0.22, green: 0.82, blue: 0.9).opacity(0.50),
+                    Color(red: 0.30, green: 0.20, blue: 0.82).opacity(0.62),
+                ]
+            )
+        }
+    }
+}
+
+extension VideoMetadata {
+    var compactDescription: String {
+        let dimensions = "\(width)×\(height)"
+        let fps = nominalFrameRate > 0 ? " · \(String(format: "%.0f", nominalFrameRate)) fps" : ""
+        return "\(dimensions)\(fps) · \(codec) · \(duration.motionpaperDuration)"
+    }
+}
+
+private extension Double {
+    var motionpaperDuration: String {
+        let total = max(0, Int(rounded()))
+        return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
