@@ -14,15 +14,16 @@ concurrency:
 
 jobs:
   build-and-test:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 20
     env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
       MOTIONPAPER_BUILD_NUMBER: ${{ github.run_number }}
       MOTIONPAPER_VERSION: 1.0.${{ github.run_number }}
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Lint
         run: make lint
@@ -40,7 +41,7 @@ jobs:
         run: MOTIONPAPER_SKIP_BUILD=1 MOTIONPAPER_SKIP_TESTS=1 ./Scripts/package-release.sh
 
       - name: Upload universal app
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Motionpaper-${{ github.sha }}
           path: build/Artifacts/*

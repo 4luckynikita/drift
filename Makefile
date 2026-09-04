@@ -25,7 +25,7 @@ lint:
 		if [[ -d "$$path" ]]; then paths+=("$$path"); fi; \
 	done; \
 	if (( $${#paths[@]} > 0 )); then \
-		"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-format" lint --configuration .swift-format --recursive --parallel "$${paths[@]}"; \
+		"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-format" lint --configuration .swift-format --recursive --parallel --strict "$${paths[@]}"; \
 	else \
 		printf 'No Swift source directories are present yet.\n'; \
 	fi
