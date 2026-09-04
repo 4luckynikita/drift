@@ -16,7 +16,9 @@ struct MenuBarView: View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
                 WallpaperArtwork(item: current, isPaused: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 VStack(alignment: .leading, spacing: 5) {
                     StatusPill(status: model.playbackStatus)
                     Text(current.title)
@@ -25,6 +27,7 @@ struct MenuBarView: View {
                 }
                 .padding(15)
             }
+            .frame(maxWidth: .infinity)
             .frame(height: 146)
             .clipped()
 
@@ -69,6 +72,7 @@ struct MenuBarView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("QUICK SWITCH").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
                     ForEach(Array(model.wallpapers.prefix(4))) { item in
+                        let isAvailable = model.isWallpaperAvailable(item)
                         Button {
                             model.setWallpaper(item)
                         } label: {
@@ -78,7 +82,10 @@ struct MenuBarView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                 Text(item.title).lineLimit(1)
                                 Spacer()
-                                if model.state.didCompleteOnboarding && item.id == current.id {
+                                if !isAvailable {
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
+                                } else if model.state.didCompleteOnboarding && item.id == current.id {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(MotionpaperStyle.accent)
                                 }
@@ -86,7 +93,12 @@ struct MenuBarView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Use \(item.title) on all displays")
+                        .disabled(!isAvailable)
+                        .accessibilityLabel(
+                            isAvailable
+                                ? "Use \(item.title) on all displays"
+                                : "\(item.title), source missing"
+                        )
                     }
                 }
 
@@ -117,8 +129,5 @@ struct MenuBarView: View {
         .frame(width: 350)
         .background(.regularMaterial)
         .preferredColorScheme(.dark)
-        .alert(item: $model.notice) { notice in
-            Alert(title: Text(notice.title), message: Text(notice.message), dismissButton: .default(Text("OK")))
-        }
     }
 }

@@ -57,6 +57,7 @@ final class WallpaperCoordinator {
     private let defaultObservers = ObserverBag(center: .default)
     private let workspaceObservers = ObserverBag(center: NSWorkspace.shared.notificationCenter)
     private var displayRefreshWork: DispatchWorkItem?
+    private var applyTask: Task<Void, Never>?
     private var applyGeneration = UUID()
     private var inactivityReasons: Set<InactivityReason> = []
     private var thermalPause = false
@@ -89,26 +90,36 @@ final class WallpaperCoordinator {
         guard isRunning else { return }
         wallpaperIsActivated = true
         currentState = state
+        applyTask?.cancel()
         let generation = UUID()
         applyGeneration = generation
         onStatusChanged?(.preparing)
 
-        Task { [weak self] in
+        applyTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if generation == self.applyGeneration {
+                    self.applyTask = nil
+                }
+            }
             var prepared: [UUID: ActiveRenderSource] = [:]
             var failures: [String] = []
             let neededIDs = Set(self.assignmentsForConnectedDisplays(state: state).values.map(\.wallpaperID))
             for id in neededIDs {
+                guard !Task.isCancelled else { return }
                 guard let item = state.wallpaper(id: id) else { continue }
                 do {
                     prepared[id] = try await self.prepareSource(for: item)
+                    try Task.checkCancellation()
+                } catch is CancellationError {
+                    return
                 } catch {
                     let message = "\(item.title): \(error.localizedDescription)"
                     failures.append(message)
                     DiagnosticsLog.shared.record("error", "An assigned wallpaper could not be prepared")
                 }
             }
-            guard generation == self.applyGeneration else { return }
+            guard !Task.isCancelled, generation == self.applyGeneration else { return }
             self.sources.merge(prepared) { _, new in new }
             self.invalidatedSourceIDs.subtract(prepared.keys)
             self.failedSourceIDs.subtract(prepared.keys)
@@ -150,6 +161,8 @@ final class WallpaperCoordinator {
     func stop() {
         isRunning = false
         wallpaperIsActivated = false
+        applyTask?.cancel()
+        applyTask = nil
         applyGeneration = UUID()
         displayRefreshWork?.cancel()
         displayRefreshWork = nil
@@ -347,6 +360,22 @@ final class WallpaperCoordinator {
             })
         workspaceObservers.append(
             workspaceCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.setInactive(.systemAsleep, active: true) }
+            })
+        workspaceObservers.append(
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.setInactive(.systemAsleep, active: false) }
+            })
+        workspaceObservers.append(
+            workspaceCenter.addObserver(
                 forName: NSWorkspace.sessionDidResignActiveNotification,
                 object: nil,
                 queue: .main
@@ -458,18 +487,21 @@ final class WallpaperCoordinator {
 
 private enum InactivityReason: Hashable {
     case screensAsleep
+    case systemAsleep
     case sessionInactive
 
     var priority: Int {
         switch self {
         case .sessionInactive: 0
-        case .screensAsleep: 1
+        case .systemAsleep: 1
+        case .screensAsleep: 2
         }
     }
 
     var label: String {
         switch self {
         case .screensAsleep: "Displays asleep"
+        case .systemAsleep: "Mac asleep"
         case .sessionInactive: "Session locked"
         }
     }

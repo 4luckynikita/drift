@@ -22,7 +22,7 @@ body:
         - Library or import
         - Menu bar or settings
         - Sleep, wake, lock, or power policy
-        - Lock Screen companion (experimental)
+        - Lock Screen integrations (experimental)
         - Launch at Login
         - Build or packaging
         - Accessibility

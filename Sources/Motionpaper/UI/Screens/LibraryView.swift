@@ -47,6 +47,7 @@ struct LibraryView: View {
                                 item: item,
                                 isSelected: item.id == (model.selectedWallpaperID ?? model.currentWallpaper?.id),
                                 isActive: activeWallpaperIDs.contains(item.id),
+                                isMissing: !model.isWallpaperAvailable(item),
                                 select: { model.selectedWallpaperID = item.id },
                                 apply: { model.setWallpaper(item) },
                                 rename: { promptForRename(item) },
@@ -122,19 +123,13 @@ private struct WallpaperCard: View {
     let item: WallpaperItem
     let isSelected: Bool
     let isActive: Bool
+    let isMissing: Bool
     let select: () -> Void
     let apply: () -> Void
     let rename: () -> Void
     let reveal: () -> Void
     let locate: () -> Void
     let remove: () -> Void
-
-    private var isMissing: Bool {
-        guard case .video(let reference) = item.source else { return false }
-        let access = BookmarkAccess.resolve(reference)
-        defer { withExtendedLifetime(access) {} }
-        return !FileManager.default.fileExists(atPath: access.url.path)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -181,6 +176,7 @@ private struct WallpaperCard: View {
         }
         .contextMenu {
             Button("Set on All Displays", action: apply)
+                .disabled(isMissing)
             if isMissing { Button("Locate…", action: locate) }
             if !item.isBuiltIn {
                 Button("Rename…", action: rename)
@@ -193,13 +189,23 @@ private struct WallpaperCard: View {
         .accessibilityLabel(
             "\(item.title)\(isActive ? ", current wallpaper" : "")\(isMissing ? ", source missing" : "")"
         )
-        .accessibilityAction(named: "Set wallpaper", apply)
+        .accessibilityAction(named: isMissing ? "Locate source" : "Set wallpaper") {
+            if isMissing {
+                locate()
+            } else {
+                apply()
+            }
+        }
     }
 }
 
 private struct WallpaperInspector: View {
     let item: WallpaperItem
     @ObservedObject var model: AppModel
+
+    private var isMissing: Bool {
+        !model.isWallpaperAvailable(item)
+    }
 
     private var isApplied: Bool {
         guard model.state.didCompleteOnboarding else { return false }
@@ -226,15 +232,22 @@ private struct WallpaperInspector: View {
                 }
             }
             Button {
-                model.setWallpaper(item)
+                if isMissing {
+                    model.locate(item)
+                } else {
+                    model.setWallpaper(item)
+                }
             } label: {
-                Label(isApplied ? "Applied" : "Set on All Displays", systemImage: "display")
-                    .frame(maxWidth: .infinity)
+                Label(
+                    isMissing ? "Locate Source…" : (isApplied ? "Applied" : "Set on All Displays"),
+                    systemImage: isMissing ? "folder.badge.questionmark" : "display"
+                )
+                .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(MotionpaperStyle.accent)
             .controlSize(.large)
-            .disabled(isApplied)
+            .disabled(isApplied && !isMissing)
 
             FeatureLabel(
                 symbol: "rectangle.inset.filled", title: "Independent crop",

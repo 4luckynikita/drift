@@ -36,10 +36,20 @@ enum StudioSection: String, CaseIterable, Identifiable {
 
 struct AppNotice: Identifiable, Equatable {
     enum Kind { case info, warning, error }
+    enum Action { case openLoginItemsSettings }
+
     let id = UUID()
     let kind: Kind
     let title: String
     let message: String
+    let action: Action?
+
+    init(kind: Kind, title: String, message: String, action: Action? = nil) {
+        self.kind = kind
+        self.title = title
+        self.message = message
+        self.action = action
+    }
 }
 
 @MainActor
@@ -54,10 +64,15 @@ final class AppModel: ObservableObject {
     @Published var searchText = ""
 
     let lockScreenManager = LockScreenManager()
+    let nativeLockScreenManager = NativeLockScreenManager()
     private let store: StateStore
     private let coordinator: WallpaperCoordinator
     private var persistenceIsReadOnly = false
     private var importQueue: [ImportRequest] = []
+    private var bookmarkRefreshTask: Task<Void, Never>?
+    private var pendingNativeLockWallpaper: WallpaperItem?
+    private var nativeLockSynchronizationTask: Task<Void, Never>?
+    private var nativeLockUserTask: Task<Void, Never>?
 
     init(store: StateStore = StateStore(), initialPlaybackStatus: PlaybackStatus = .stopped) {
         self.store = store
@@ -104,20 +119,52 @@ final class AppModel: ObservableObject {
     }
     var currentWallpaper: WallpaperItem? { state.wallpaper(id: state.globalAssignment.wallpaperID) }
     var isFirstLaunch: Bool { !state.didCompleteOnboarding }
+    var hasNativeLockScreenWork: Bool {
+        nativeLockScreenManager.isWorking
+            || nativeLockSynchronizationTask != nil
+            || nativeLockUserTask != nil
+            || pendingNativeLockWallpaper != nil
+    }
 
     func start() {
-        let restoredLoginSetting = LaunchAtLoginManager.isEnabled
-        if restoredLoginSetting != state.preferences.launchAtLogin {
-            state.preferences.launchAtLogin = restoredLoginSetting
-            persist()
-        }
+        refreshPersistedVideoReferences()
+        refreshLaunchAtLoginStatus()
         coordinator.start(with: state, activateWallpaper: state.didCompleteOnboarding)
         lockScreenManager.refreshStatus()
+        Task { [weak self] in
+            guard let self else { return }
+            let status = await self.nativeLockScreenManager.refreshStatusAndWait()
+            guard status.state == .active, status.wallpaperStoreSelectsAsset else { return }
+            self.synchronizeNativeLockScreenIfActive()
+        }
         synchronizeLockScreenIfInstalled()
     }
 
     func stop() {
+        bookmarkRefreshTask?.cancel()
+        bookmarkRefreshTask = nil
+        pendingNativeLockWallpaper = nil
+        nativeLockSynchronizationTask?.cancel()
+        nativeLockUserTask?.cancel()
         coordinator.stop()
+    }
+
+    func prepareForTermination() async -> Bool {
+        pendingNativeLockWallpaper = nil
+        nativeLockSynchronizationTask?.cancel()
+        nativeLockUserTask?.cancel()
+        let deadline = Date().addingTimeInterval(30)
+        while hasNativeLockScreenWork, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard hasNativeLockScreenWork else { return true }
+        notice = AppNotice(
+            kind: .warning,
+            title: "Motionpaper is still protecting wallpaper data",
+            message:
+                "Quit was canceled because the native Lock Screen operation has not reached a safe stopping point. Try again after it finishes."
+        )
+        return false
     }
 
     func completeOnboarding(with wallpaper: WallpaperItem) {
@@ -127,7 +174,7 @@ final class AppModel: ObservableObject {
         persistAndApply()
     }
 
-    func importUsingPanel(andApply: Bool = true) {
+    func importUsingPanel(andApply: Bool = false) {
         let panel = NSOpenPanel()
         panel.title = "Choose video wallpapers"
         panel.message = "Motionpaper uses the video locally and never uploads it."
@@ -139,7 +186,7 @@ final class AppModel: ObservableObject {
         importURLs(panel.urls, andApply: andApply)
     }
 
-    func importURLs(_ urls: [URL], andApply: Bool = true) {
+    func importURLs(_ urls: [URL], andApply: Bool = false) {
         guard !urls.isEmpty else { return }
         importQueue.append(ImportRequest(urls: urls, andApply: andApply))
         guard !isImporting else { return }
@@ -154,6 +201,15 @@ final class AppModel: ObservableObject {
     }
 
     func setWallpaper(_ item: WallpaperItem, displayID: String? = nil) {
+        guard isWallpaperAvailable(item) else {
+            notice = AppNotice(
+                kind: .warning,
+                title: "Video source is missing",
+                message:
+                    "Motionpaper left the current wallpaper unchanged because it can no longer find the video for \(item.title). Open the Library and use Locate Source to reconnect it."
+            )
+            return
+        }
         selectedWallpaperID = item.id
         let updatesAllDisplays = displayID == nil || state.preferences.linkDisplays
         if let displayID, !state.preferences.linkDisplays {
@@ -173,7 +229,10 @@ final class AppModel: ObservableObject {
         }
         state.didCompleteOnboarding = true
         persistAndApply()
-        if updatesAllDisplays { synchronizeLockScreenIfInstalled() }
+        if updatesAllDisplays {
+            synchronizeLockScreenIfInstalled()
+            synchronizeNativeLockScreenIfActive()
+        }
     }
 
     func setPaused(_ paused: Bool) {
@@ -237,13 +296,39 @@ final class AppModel: ObservableObject {
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
             try LaunchAtLoginManager.setEnabled(enabled)
-            state.preferences.launchAtLogin = LaunchAtLoginManager.isEnabled
+            let isEnabled = LaunchAtLoginManager.isEnabled
+            state.preferences.launchAtLogin = isEnabled
+            if enabled, !isEnabled {
+                notice =
+                    LaunchAtLoginManager.requiresApproval
+                    ? launchAtLoginApprovalNotice()
+                    : AppNotice(
+                        kind: .error,
+                        title: "Launch at Login did not stay enabled",
+                        message:
+                            "macOS did not keep the login item registered. Move Motionpaper to Applications and try again."
+                    )
+            }
             persist()
         } catch {
             state.preferences.launchAtLogin = LaunchAtLoginManager.isEnabled
-            notice = AppNotice(
-                kind: .error, title: "Could not change login setting", message: error.localizedDescription)
+            if enabled, LaunchAtLoginManager.requiresApproval {
+                notice = launchAtLoginApprovalNotice()
+            } else {
+                notice = AppNotice(
+                    kind: .error, title: "Could not change login setting", message: error.localizedDescription)
+            }
+            // Persist the truthful system state even when ServiceManagement
+            // rejected the requested transition.
+            persist()
         }
+    }
+
+    func refreshLaunchAtLoginStatus() {
+        let isEnabled = LaunchAtLoginManager.isEnabled
+        guard state.preferences.launchAtLogin != isEnabled else { return }
+        state.preferences.launchAtLogin = isEnabled
+        persist()
     }
 
     func rename(_ item: WallpaperItem, to title: String) {
@@ -252,10 +337,14 @@ final class AppModel: ObservableObject {
         guard !trimmed.isEmpty else { return }
         state.importedWallpapers[index].title = trimmed
         persist()
+        if state.globalAssignment.wallpaperID == item.id {
+            synchronizeNativeLockScreenIfActive()
+        }
     }
 
     func remove(_ item: WallpaperItem) {
         guard !item.isBuiltIn else { return }
+        let removedItemWasSelected = selectedWallpaperID == item.id
         state.importedWallpapers.removeAll { $0.id == item.id }
         if state.globalAssignment.wallpaperID == item.id {
             state.globalAssignment.wallpaperID = WallpaperItem.auroraID
@@ -263,10 +352,14 @@ final class AppModel: ObservableObject {
         state.displayAssignments = state.displayAssignments.mapValues { assignment in
             assignment.wallpaperID == item.id ? state.globalAssignment : assignment
         }
+        if removedItemWasSelected {
+            selectedWallpaperID = state.globalAssignment.wallpaperID
+        }
         coordinator.invalidateSource(id: item.id)
         ThumbnailService.shared.evict(item.id)
         persistAndApply()
         synchronizeLockScreenIfInstalled()
+        synchronizeNativeLockScreenIfActive()
     }
 
     func reveal(_ item: WallpaperItem) {
@@ -301,6 +394,7 @@ final class AppModel: ObservableObject {
                 ThumbnailService.shared.evict(item.id)
                 persistAndApply()
                 synchronizeLockScreenIfInstalled()
+                synchronizeNativeLockScreenIfActive()
             } catch {
                 notice = AppNotice(kind: .error, title: "That file cannot be used", message: error.localizedDescription)
             }
@@ -311,6 +405,15 @@ final class AppModel: ObservableObject {
         state.preferences.linkDisplays
             ? state.globalAssignment
             : state.displayAssignments[displayID] ?? state.globalAssignment
+    }
+
+    func isWallpaperAvailable(_ item: WallpaperItem) -> Bool {
+        guard case .video(let reference) = item.source else { return true }
+        let access = BookmarkAccess.resolve(reference)
+        defer { withExtendedLifetime(access) {} }
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: access.url.path, isDirectory: &isDirectory)
+            && !isDirectory.boolValue
     }
 
     func item(for displayID: String) -> WallpaperItem? {
@@ -338,7 +441,7 @@ final class AppModel: ObservableObject {
                         kind: .info,
                         title: "Companion installed",
                         message:
-                            "Select Motionpaper in Wallpaper settings, then use Start Selected Screen Saver for a deterministic test. Control–Command–Q may show Tahoe's static system wallpaper. Authentication and lid-wake remain untested on this macOS build."
+                            "Select Motionpaper in Wallpaper settings, then use Start Selected Screen Saver for a deterministic test. Control–Command–Q may bypass the companion and show Tahoe's current system wallpaper instead. The legacy companion's presentation during authentication and lid wake remains unverified."
                     )
                 } catch {
                     notice = AppNotice(
@@ -382,8 +485,105 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func enableNativeLockScreen() {
+        guard nativeLockUserTask == nil else { return }
+        guard let item = currentWallpaper else {
+            notice = AppNotice(
+                kind: .error,
+                title: "No wallpaper is selected",
+                message: "Choose a Motionpaper wallpaper before enabling Native Lock Screen."
+            )
+            return
+        }
+
+        nativeLockUserTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.nativeLockUserTask = nil }
+            do {
+                try await self.nativeLockScreenManager.install(item: item)
+                try Task.checkCancellation()
+                self.notice = AppNotice(
+                    kind: .info,
+                    title: "Native Lock Screen enabled — experimental",
+                    message:
+                        "Motionpaper registered \(item.title) with Tahoe's native wallpaper renderer. No separate Update Native Copy step is required. Please test at least three consecutive lock/unlock cycles with Control–Command–Q, the power/Touch ID button, and lid wake; Restore Original Setup reverses the integration when the saved nodes remain safe to restore."
+                )
+                if self.currentWallpaper != item {
+                    self.synchronizeNativeLockScreenIfActive()
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                self.nativeLockScreenManager.refreshStatus()
+                self.notice = AppNotice(
+                    kind: .error,
+                    title: "Native Lock Screen could not be enabled",
+                    message: error.localizedDescription
+                )
+            }
+        }
+    }
+
+    func restoreNativeLockScreen() {
+        guard nativeLockUserTask == nil else { return }
+        pendingNativeLockWallpaper = nil
+        nativeLockUserTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.nativeLockUserTask = nil }
+            do {
+                let result = try await self.nativeLockScreenManager.restore()
+                try Task.checkCancellation()
+                let title: String
+                let message: String
+                if result.restoredWallpaperSelection {
+                    title = "Previous wallpaper restored"
+                    message =
+                        "Motionpaper's private Aerial entries and media were removed, and the wallpaper selection saved before enabling was restored."
+                } else if result.removedInstallation {
+                    title = "Native integration removed"
+                    message =
+                        "Motionpaper's private Aerial entries and media were removed. Your newer wallpaper choice was preserved."
+                } else {
+                    title = "Nothing to restore"
+                    message = "No Motionpaper native integration was installed. Nothing was changed."
+                }
+                self.notice = AppNotice(
+                    kind: .info,
+                    title: title,
+                    message: message
+                )
+            } catch is CancellationError {
+                return
+            } catch {
+                self.nativeLockScreenManager.refreshStatus()
+                self.notice = AppNotice(
+                    kind: .error,
+                    title: "Native Lock Screen could not be restored",
+                    message: error.localizedDescription
+                )
+            }
+        }
+    }
+
+    func refreshNativeLockScreenStatus() {
+        nativeLockScreenManager.refreshStatus()
+    }
+
     func exportDiagnostics() {
-        DiagnosticsExporter.export(state: state, displays: displays, status: playbackStatus)
+        let nativeSupported: Bool
+        if case .supported = nativeLockScreenManager.availability {
+            nativeSupported = true
+        } else {
+            nativeSupported = false
+        }
+        DiagnosticsExporter.export(
+            state: state,
+            displays: displays,
+            status: playbackStatus,
+            screenSaverInstalled: lockScreenManager.isInstalled,
+            nativeLockStatus: nativeLockScreenManager.status,
+            nativeLockSupported: nativeSupported
+        )
     }
 
     private func persist() {
@@ -392,6 +592,80 @@ final class AppModel: ObservableObject {
             try store.save(state)
         } catch {
             notice = AppNotice(kind: .error, title: "Settings could not be saved", message: error.localizedDescription)
+        }
+    }
+
+    private func launchAtLoginApprovalNotice() -> AppNotice {
+        AppNotice(
+            kind: .warning,
+            title: "Approval required for Launch at Login",
+            message:
+                "macOS still has Motionpaper disabled, so Launch at Login remains off. Open Login Items and allow Motionpaper, then switch this setting on again.",
+            action: .openLoginItemsSettings
+        )
+    }
+
+    private func refreshPersistedVideoReferences() {
+        guard !persistenceIsReadOnly, bookmarkRefreshTask == nil else { return }
+        let candidates = state.importedWallpapers.compactMap { item -> BookmarkRefreshCandidate? in
+            guard case .video(let reference) = item.source else { return nil }
+            return BookmarkRefreshCandidate(itemID: item.id, reference: reference)
+        }
+        guard !candidates.isEmpty else { return }
+
+        let worker = Task.detached(priority: .utility) {
+            var refreshed: [BookmarkRefreshResult] = []
+            for candidate in candidates {
+                guard !Task.isCancelled else { break }
+                let access = BookmarkAccess.resolve(candidate.reference)
+                let replacement: VideoReference? = withExtendedLifetime(access) {
+                    let resolvedURL = access.url.standardizedFileURL
+                    guard FileManager.default.fileExists(atPath: resolvedURL.path) else { return nil }
+                    let originalURL = URL(fileURLWithPath: candidate.reference.originalPath).standardizedFileURL
+                    guard access.isStale || resolvedURL != originalURL else { return nil }
+
+                    var updated = candidate.reference
+                    updated.originalPath = resolvedURL.path
+                    if let bookmark = BookmarkAccess.makeBookmark(for: resolvedURL) {
+                        updated.bookmark = bookmark
+                    }
+                    return updated == candidate.reference ? nil : updated
+                }
+                if let replacement {
+                    refreshed.append(
+                        BookmarkRefreshResult(
+                            itemID: candidate.itemID,
+                            original: candidate.reference,
+                            replacement: replacement
+                        ))
+                }
+            }
+            return refreshed
+        }
+
+        bookmarkRefreshTask = Task { [weak self] in
+            let refreshed = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard let self else { return }
+            defer { self.bookmarkRefreshTask = nil }
+            guard !Task.isCancelled, !self.persistenceIsReadOnly else { return }
+
+            var changed = false
+            for result in refreshed {
+                guard
+                    let index = self.state.importedWallpapers.firstIndex(where: { $0.id == result.itemID }),
+                    self.state.importedWallpapers[index].source == .video(result.original)
+                else { continue }
+                self.state.importedWallpapers[index].source = .video(result.replacement)
+                changed = true
+            }
+            if changed {
+                DiagnosticsLog.shared.record("info", "Refreshed persistent references for moved video files")
+                self.persist()
+            }
         }
     }
 
@@ -421,6 +695,47 @@ final class AppModel: ObservableObject {
                     title: "Lock Screen copy is out of date",
                     message: error.localizedDescription
                 )
+            }
+        }
+    }
+
+    private func synchronizeNativeLockScreenIfActive() {
+        guard !persistenceIsReadOnly, state.didCompleteOnboarding,
+            nativeLockScreenManager.isActive,
+            let item = currentWallpaper,
+            nativeLockScreenManager.requiresSynchronization(with: item)
+        else { return }
+
+        pendingNativeLockWallpaper = item
+        guard nativeLockSynchronizationTask == nil else { return }
+        nativeLockSynchronizationTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled, let next = self.pendingNativeLockWallpaper {
+                self.pendingNativeLockWallpaper = nil
+                guard self.nativeLockScreenManager.requiresSynchronization(with: next) else {
+                    continue
+                }
+                do {
+                    try await self.nativeLockScreenManager.install(
+                        item: next,
+                        selectionPolicy: .requireCurrentMotionpaperSelection
+                    )
+                } catch is CancellationError {
+                    break
+                } catch {
+                    self.nativeLockScreenManager.refreshStatus()
+                    self.notice = AppNotice(
+                        kind: .warning,
+                        title: "Native Lock Screen is out of date",
+                        message:
+                            "The desktop changed, but Tahoe's native lock wallpaper could not be updated. \(error.localizedDescription)"
+                    )
+                    break
+                }
+            }
+            self.nativeLockSynchronizationTask = nil
+            if !Task.isCancelled, self.pendingNativeLockWallpaper != nil {
+                self.synchronizeNativeLockScreenIfActive()
             }
         }
     }
@@ -479,4 +794,15 @@ final class AppModel: ObservableObject {
 private struct ImportRequest {
     let urls: [URL]
     let andApply: Bool
+}
+
+private struct BookmarkRefreshCandidate: Sendable {
+    let itemID: UUID
+    let reference: VideoReference
+}
+
+private struct BookmarkRefreshResult: Sendable {
+    let itemID: UUID
+    let original: VideoReference
+    let replacement: VideoReference
 }

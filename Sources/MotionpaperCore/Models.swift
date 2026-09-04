@@ -174,7 +174,7 @@ public enum EnergyProfile: String, Codable, CaseIterable, Identifiable, Sendable
         switch self {
         case .automatic: "Balances fluid motion with power and thermal conditions."
         case .batterySaver: "Caps rendering at 30 fps and rests in Low Power Mode."
-        case .maximum: "Uses the display's full refresh rate whenever it is awake."
+        case .maximum: "Targets the source's full cadence, up to the display's refresh rate."
         }
     }
 }

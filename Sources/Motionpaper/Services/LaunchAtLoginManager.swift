@@ -6,13 +6,24 @@ enum LaunchAtLoginManager {
         SMAppService.mainApp.status == .enabled
     }
 
+    static var requiresApproval: Bool {
+        SMAppService.mainApp.status == .requiresApproval
+    }
+
     static func setEnabled(_ enabled: Bool) throws {
+        let service = SMAppService.mainApp
         if enabled {
-            if SMAppService.mainApp.status != .enabled {
-                try SMAppService.mainApp.register()
+            if service.status != .enabled {
+                try service.register()
             }
-        } else if SMAppService.mainApp.status == .enabled {
-            try SMAppService.mainApp.unregister()
+        } else if service.status == .enabled || service.status == .requiresApproval {
+            // A denied/pending registration is still registered. Remove it so
+            // switching the control off is truthful and leaves no stale entry.
+            try service.unregister()
         }
+    }
+
+    static func openSystemSettings() {
+        SMAppService.openSystemSettingsLoginItems()
     }
 }

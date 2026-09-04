@@ -149,7 +149,12 @@ private struct DisplayCard: View {
                                 }
                             )
                         ) {
-                            ForEach(model.wallpapers) { Text($0.title).tag($0.id) }
+                            ForEach(model.wallpapers) { item in
+                                let isAvailable = model.isWallpaperAvailable(item)
+                                Text(isAvailable ? item.title : "\(item.title) — Source Missing")
+                                    .tag(item.id)
+                                    .disabled(!isAvailable)
+                            }
                         }
                     }
 

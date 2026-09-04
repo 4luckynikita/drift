@@ -17,7 +17,7 @@
 
 Motionpaper turns a local video into a silent, continuously looping desktop wallpaper. It is designed for the details that make a wallpaper utility disappear into the Mac: independent crops on every display, synchronized playback, click-through desktop windows, sensible power behavior, and no surprise appearance in Control Center's **Now Playing** panel.
 
-The configured macOS wallpaper stays untouched underneath Motionpaper. Quit the app and the ordinary desktop returns immediately.
+By default, the configured macOS wallpaper stays untouched underneath Motionpaper. Quit the app and the ordinary desktop returns immediately. An explicitly enabled, Tahoe-only native Lock Screen experiment is the exception: it temporarily registers the selected video with the current user's private Aerial wallpaper store, with backups and guarded restoration.
 
 <p align="center">
   <img src="docs/images/motionpaper-library.png" width="960" alt="Motionpaper Library showing built-in live wallpapers and playback status">
@@ -29,9 +29,9 @@ The configured macOS wallpaper stays untouched underneath Motionpaper. Quit the 
 - **Correct on every display.** Each screen gets its own aspect-fill, fit, and focal-point transform. Motionpaper never stretches one giant canvas across the display arrangement.
 - **Silent by design.** Audio tracks are not rendered, media controls are not registered, and wallpaper playback stays out of Now Playing.
 - **Made for macOS desktops.** Wallpaper windows remain below icons and normal apps, ignore input, follow Spaces, and adapt to display hot-plugging and layout changes.
-- **Local and private.** There are no accounts, uploads, ads, analytics, or telemetry. Desktop playback references videos where you keep them; the optional screen-saver companion discloses its local compatibility copy before installation.
+- **Local and private.** There are no accounts, uploads, ads, analytics, or telemetry. Desktop playback references videos where you keep them; both optional Lock Screen integrations disclose their local files and system effects before activation.
 - **Power aware.** Playback pauses for sleep and lock, supports reduced-motion preferences, and offers Automatic, Battery Saver, and Maximum profiles.
-- **Optional lock-screen companion.** A bundled screen saver can be installed for the current user, with important platform limitations described below.
+- **Optional Lock Screen integrations.** A public-framework screen saver handles explicit saver starts; a separate, private Tahoe experiment can register a video with the native Aerial pipeline. Both are reversible and carry important platform limitations described below.
 
 ## Requirements
 
@@ -81,17 +81,29 @@ Display assignments survive rearrangement and reconnection. Newly seen displays 
 
 Pausing freezes the current frame and stops active decode/render work. Motionpaper also honors the macOS Reduce Motion preference unless you explicitly override it.
 
-## Lock Screen (experimental)
+## Lock Screen experiments
+
+Motionpaper has two distinct, optional integrations. Neither changes passwords or authentication policy, and neither can animate FileVault unlock, cold boot, or a logged-out login screen.
+
+### Screen-saver companion
 
 Motionpaper includes a public `ScreenSaver.framework` companion at `Motionpaper.app/Contents/PlugIns/Motionpaper.saver`. Installing it from Motionpaper copies the plug-in to `~/Library/Screen Savers` for the current user; you then select it manually in **System Settings → Wallpaper → Screen Saver**.
 
-This feature is **EXPERIMENTAL AND UNTESTED on macOS 26.5.1**. On Tahoe, Control–Command–Q may show the static system wallpaper instead of immediately presenting a third-party screen saver. Motionpaper therefore provides **Start Selected Screen Saver**, which launches Apple's system ScreenSaverEngine after confirming the companion is installed. The engine starts whichever saver is selected in System Settings; macOS then locks according to the user's **Require password after screen saver begins** setting. That setting is **Immediately** on the test Mac, but authentication presentation and lid-wake behavior remain unverified. Motionpaper cannot animate FileVault unlock, cold boot, or a logged-out login screen.
+The companion remains **EXPERIMENTAL**. Its preview and Motionpaper's **Start Selected Screen Saver** action have been verified on the target macOS 26.5.1 Mac. Direct Control–Command–Q and power/Touch ID locking on that machine bypass the legacy saver and show the current system wallpaper instead. The explicit action launches Apple's system ScreenSaverEngine after confirming the companion is installed; macOS then locks according to the user's **Require password after screen saver begins** setting. The legacy companion's lid-wake behavior remains unverified. Motionpaper cannot animate FileVault unlock, cold boot, or a logged-out login screen.
 
 macOS 26 also has acknowledged legacy screen-saver host bugs involving secondary displays, duplicate previews, lifecycle callbacks, and cached black screens. Multi-display Lock Screen behavior is therefore **OS-dependent and untested**, even though desktop multi-display playback is supported. The ad-hoc-signed companion may require its own approval in Privacy & Security. See the troubleshooting and recovery steps in the companion document before enabling it.
 
-Installation is optional, per-user, reversible, and requires no administrator access. Read [Lock Screen behavior and test instructions](docs/LOCK_SCREEN.md) before enabling it.
+Installation is optional, per-user, reversible, and requires no administrator access. Read [screen-saver behavior and test instructions](docs/LOCK_SCREEN.md) before enabling it.
 
 Because the system screen-saver host cannot reuse the app's live file access, enabling a video for Lock Screen stages a local compatibility file at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov`. Motionpaper first attempts a space-efficient hard link and otherwise copies the file; the saver builds a video-only playback composition and never decodes its audio. The staged file is never uploaded and is removed when you uninstall the feature.
+
+### Native Tahoe integration
+
+Tahoe's immediate-lock path may show the system wallpaper without starting the selected screen saver. Motionpaper therefore includes a separate, opt-in experiment that renders or transcodes the current Motionpaper item into a compatible silent video, registers it in the current user's private Aerial manifest, and selects it through the per-user wallpaper store. Apple remains responsible for drawing the wallpaper and authentication surface.
+
+This feature is **PRIVATE AND EXPERIMENTAL on macOS 26.5.1 (build 25F80)**. Repeated Control–Command–Q, Power/Touch ID, lid close/wake, and long-loop playback are verified on one 2023 14-inch M3 Pro MacBook Pro; multi-display Lock Screen behavior remains unverified. Activation is allowlisted only on that exact audited build, and restore remains available after an update. It changes the actual macOS desktop wallpaper and selected screen saver for all displays and Spaces. During activation or restore, an independent watchdog briefly pauses the current user's `WallpaperAgent` and Aerial extension, terminates only those frozen process identities, and makes a non-forcing launchd start request—even if Motionpaper exits midway—so stale state cannot be flushed over the transaction. Motionpaper reports success only after a different trusted agent and the expected committed state independently verify. After activation, Motionpaper leaves lock and unlock lifecycle management to macOS; it does not intercept lock input or restart wallpaper processes at lock time. While the native selection remains active, changing Motionpaper's all-display item automatically prepares and installs a new copy unless macOS now contains a newer choice. Imported videos and all three built-in procedural scenes are supported.
+
+The integration changes only per-user files beneath `~/Library/Application Support/com.apple.wallpaper` and keeps its backups and ownership receipt beneath `~/Library/Application Support/Motionpaper/Native Lock Screen`. It requires no administrator access, SIP change, system-file replacement, input interception, or authentication modification. Disable it from Motionpaper before deleting the app. Read [Native Lock Screen Integration](docs/NATIVE_LOCK_SCREEN.md) for every changed path, backup and recovery behavior, limitations, and research sources before opting in.
 
 ## Build from source
 
@@ -119,6 +131,7 @@ You can also open `Package.swift` directly in Xcode and run the Motionpaper exec
 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Lock Screen companion](docs/LOCK_SCREEN.md)
+- [Native Lock Screen integration](docs/NATIVE_LOCK_SCREEN.md)
 - [Privacy](docs/PRIVACY.md)
 - [Changelog](CHANGELOG.md)
 

@@ -14,6 +14,15 @@ enum MotionpaperMain {
         if let path = value(after: "--video-self-test", in: arguments) {
             runAsyncCommand { await SelfTest.runVideo(at: URL(fileURLWithPath: path)) }
         }
+        if arguments.contains("--native-aerial-self-test") {
+            guard let path = value(after: "--native-aerial-self-test", in: arguments) else {
+                fputs("--native-aerial-self-test requires an output directory.\n", stderr)
+                Darwin.exit(64)
+            }
+            runAsyncCommand {
+                await SelfTest.runNativeAerial(to: URL(fileURLWithPath: path, isDirectory: true))
+            }
+        }
         if let path = value(after: "--render-readme-screenshot", in: arguments) {
             runAsyncCommand { await SelfTest.renderScreenshot(to: URL(fileURLWithPath: path)) }
         }
@@ -105,6 +114,42 @@ private enum SelfTest {
     }
 
     @MainActor
+    static func runNativeAerial(to directoryURL: URL) async -> Int32 {
+        do {
+            guard let aurora = WallpaperItem.builtIns.first(where: { $0.id == WallpaperItem.auroraID }) else {
+                fputs("Motionpaper native Aerial self-test failed: Aurora is unavailable.\n", stderr)
+                return 1
+            }
+            let prepared = try await AerialMediaPreparer.prepare(
+                item: aurora,
+                in: directoryURL.standardizedFileURL,
+                configuration: .validation()
+            )
+            let report = try await AerialMediaValidator.validate(
+                videoURL: prepared.videoURL,
+                previewURL: prepared.previewURL,
+                maximumLongEdge: 320
+            )
+            print("Motionpaper native Aerial self-test passed.")
+            print("movie=\(prepared.videoURL.path)")
+            print("preview=\(prepared.previewURL.path)")
+            print(
+                "video=\(report.pixelWidth)x\(report.pixelHeight) "
+                    + "duration=\(String(format: "%.3f", report.duration))s "
+                    + "fps=\(String(format: "%.3f", report.nominalFrameRate)) "
+                    + "samples=\(report.videoSampleCount) "
+                    + "max-keyframe-interval=\(String(format: "%.3f", report.maximumKeyFrameInterval))s "
+                    + "temporal-levels=0...\(report.maximumTemporalLevel) "
+                    + "sub-layer-access=\(report.hasTemporalSubLayerAccess)"
+            )
+            return 0
+        } catch {
+            fputs("Motionpaper native Aerial self-test failed: \(error.localizedDescription)\n", stderr)
+            return 1
+        }
+    }
+
+    @MainActor
     static func renderScreenshot(to url: URL) async -> Int32 {
         let temporaryState = FileManager.default.temporaryDirectory
             .appendingPathComponent("Motionpaper-Screenshot-\(UUID().uuidString)", isDirectory: true)
@@ -158,4 +203,5 @@ private enum SelfTest {
             return 1
         }
     }
+
 }

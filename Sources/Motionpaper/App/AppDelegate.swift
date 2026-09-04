@@ -5,8 +5,10 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
     private var statusBarController: StatusBarController?
+    private var noticePresenter: AppNoticePresenter?
     private var studioWindowController: StudioWindowController?
     private var onboardingWindowController: OnboardingWindowController?
+    private var isWaitingForNativeOperationBeforeTermination = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -17,6 +19,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             openStudio: { [weak self] section in self?.showStudio(section: section) },
             showOnboarding: { [weak self] in self?.showOnboarding() }
         )
+        noticePresenter = AppNoticePresenter(model: model) { [weak self] in
+            guard let self else { return [] }
+            return [
+                self.studioWindowController?.window,
+                self.onboardingWindowController?.window,
+                self.statusBarController?.noticeWindow,
+            ].compactMap { $0 }
+        }
         model.start()
 
         if model.isFirstLaunch {
@@ -28,8 +38,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        // Login Items can be approved or disabled while System Settings owns
+        // focus. Reconcile the toggle whenever Motionpaper becomes active again.
+        model.refreshLaunchAtLoginStatus()
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard model.hasNativeLockScreenWork else { return .terminateNow }
+        guard !isWaitingForNativeOperationBeforeTermination else { return .terminateLater }
+
+        isWaitingForNativeOperationBeforeTermination = true
+        Task { @MainActor [weak self] in
+            guard let self else {
+                sender.reply(toApplicationShouldTerminate: true)
+                return
+            }
+            let canTerminate = await self.model.prepareForTermination()
+            self.isWaitingForNativeOperationBeforeTermination = false
+            sender.reply(toApplicationShouldTerminate: canTerminate)
+        }
+        return .terminateLater
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { showStudio(section: .library) }
+        // `flag` includes Motionpaper's always-visible wallpaper windows. Using it
+        // directly can therefore make a Finder/Dock reopen do nothing even when
+        // every product window is closed or miniaturized.
+        if let onboardingWindowController {
+            bringProductWindowForward(onboardingWindowController)
+        } else if let studioWindowController {
+            bringProductWindowForward(studioWindowController)
+        } else {
+            showStudio(section: .library)
+        }
         return true
     }
 
@@ -55,10 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             )
         }
-        NSApp.setActivationPolicy(.regular)
-        studioWindowController?.showWindow(nil)
-        studioWindowController?.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if let studioWindowController {
+            bringProductWindowForward(studioWindowController)
+        }
     }
 
     private func showOnboarding() {
@@ -76,10 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             )
         }
-        NSApp.setActivationPolicy(.regular)
-        onboardingWindowController?.showWindow(nil)
-        onboardingWindowController?.window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if let onboardingWindowController {
+            bringProductWindowForward(onboardingWindowController)
+        }
     }
 
     private func returnToAccessoryModeIfPossible() {
@@ -93,6 +133,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.setActivationPolicy(.accessory)
             }
         }
+    }
+
+    private func bringProductWindowForward(_ controller: NSWindowController) {
+        NSApp.setActivationPolicy(.regular)
+        if controller.window?.isMiniaturized == true {
+            controller.window?.deminiaturize(nil)
+        }
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        noticePresenter?.presentIfPossible()
     }
 
     private func configureMainMenu() {

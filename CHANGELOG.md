@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in native Aerial integration for imported videos and built-in scenes on macOS Tahoe, designed to supply the system wallpaper path used by immediate Lock Screen presentation without intercepting lock input or changing authentication policy.
+- Native registration that remains passive during lock and unlock transitions, leaving screen-saver lifecycle management to macOS without intercepting input or restarting wallpaper processes at lock time.
+- A complete native Lock Screen safety and recovery guide covering every per-user file, rollback behavior, unsupported login surfaces, and the feature's private research provenance.
+
+### Fixed
+
+- Encode and validate the HEVC temporal-layer metadata required by Tahoe's native Aerial player, preventing the first unlock from poisoning subsequent Lock Screen playback.
+- Prevent a successful native activation from being reported as failed when `WallpaperAgent` respawns during watchdog cleanup; success now requires independent verification of a fresh trusted agent and the expected committed state.
+- Finish post-commit wallpaper-service convergence after a quit or task cancellation so a completed native transaction cannot be surfaced as an interrupted failure.
+- Preserve the final frame and exact duration when transcoding imported videos whose composition output omits sample durations.
+- Present each app notice from exactly one active Motionpaper window so an alert cannot reopen the menu-bar popover or appear twice.
+- Make the menu-bar artwork fill its hero area instead of leaving an empty strip above the preview.
+- Resume an interrupted native-copy synchronization after relaunch while avoiding needless re-encoding when the selected source is already current.
+- Cancel superseded decoder preparation when wallpapers are switched rapidly, bound the thumbnail cache, and keep missing-video recovery actionable.
+- Reconcile Launch at Login approval with macOS, recover product windows reliably from Finder or Dock, and refresh resolvable moved-file bookmarks after relaunch.
+- Keep normal imports library-only unless the onboarding flow explicitly asks to apply the new video.
+
+### Security
+
+- Native wallpaper changes are constrained to the signed-in user's Application Support directories and guarded by path validation, ownership identifiers, media hashes, atomic file transactions, persistent backups while active, and conditional restoration that preserves a newer user-selected wallpaper.
+- Activation, update, and restore reserve transaction and rollback headroom before changing live files; ambiguous mixed per-display selections and unsafe working-directory links fail without mutation.
+- Wallpaper-process coordination targets only Apple executables whose process identities were verified before the transaction; it never signals every same-named process owned by the user.
+- The private native integration remains explicitly **EXPERIMENTAL** and gated to macOS 26.5.1 build 25F80. Repeated Control–Command–Q, Power/Touch ID, lid close/wake, and long-loop playback are hardware-validated on one 2023 14-inch M3 Pro MacBook Pro; multi-display Lock Screen behavior remains unverified.
+
 ## [1.0.0] - 2026-09-04
 
 ### Added

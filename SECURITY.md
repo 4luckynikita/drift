@@ -27,7 +27,7 @@ Include as much of the following as is safe:
 - Motionpaper version or commit
 - macOS version, Mac architecture, and relevant display setup
 - Reproduction steps or a minimal proof of concept
-- Whether the issue affects the app, importer, renderer, release link, or screen-saver companion
+- Whether the issue affects the app, importer, renderer, release link, screen-saver companion, or native Aerial integration
 - Any known mitigations
 
 Do not send personal videos or an unredacted diagnostics bundle. A synthetic reproducer is preferred.
@@ -51,6 +51,7 @@ Motionpaper's intended security model is deliberately limited:
 - Core wallpaper playback requires no Accessibility, Screen Recording, microphone, camera, or administrator permission.
 - Audio is not rendered and Now Playing controls are not registered.
 - The optional screen-saver companion is copied only to `~/Library/Screen Savers` after explicit user action and can be removed from the app.
+- The separate native Aerial experiment is opt-in, per-user, and exact-version-gated. It modifies only the disclosed wallpaper-library paths, uses ownership hashes and persistent backups, and refuses ambiguous restore operations.
 - Motionpaper does not disable SIP, inject into `loginwindow`, install privileged daemons, or alter authentication components.
 - FileVault unlock, cold boot, and logged-out login are outside the app's execution boundary.
 

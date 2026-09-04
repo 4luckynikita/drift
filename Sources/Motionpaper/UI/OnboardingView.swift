@@ -93,8 +93,5 @@ struct OnboardingView: View {
         .onChange(of: model.state.didCompleteOnboarding) { _, completed in
             if completed { onFinish() }
         }
-        .alert(item: $model.notice) { notice in
-            Alert(title: Text(notice.title), message: Text(notice.message), dismissButton: .default(Text("OK")))
-        }
     }
 }

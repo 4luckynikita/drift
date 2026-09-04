@@ -9,6 +9,10 @@ final class StatusBarController: NSObject {
     private let popover = NSPopover()
     private var statusObservation: AnyCancellable?
 
+    var noticeWindow: NSWindow? {
+        popover.isShown ? popover.contentViewController?.view.window : nil
+    }
+
     init(
         model: AppModel,
         openStudio: @escaping (StudioSection) -> Void,

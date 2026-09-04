@@ -151,6 +151,7 @@ struct WallpaperArtwork: View {
     let item: WallpaperItem
     var isPaused = false
     @State private var thumbnail: NSImage?
+    @State private var thumbnailLoadCompleted = false
 
     var body: some View {
         ZStack {
@@ -164,7 +165,18 @@ struct WallpaperArtwork: View {
                         .aspectRatio(contentMode: .fill)
                 } else {
                     SceneArtwork(scene: .aurora, isPaused: true)
-                        .overlay { ProgressView().controlSize(.small) }
+                        .overlay {
+                            if thumbnailLoadCompleted {
+                                Image(systemName: "video.slash.fill")
+                                    .font(.title2)
+                                    .foregroundStyle(.white.opacity(0.72))
+                                    .accessibilityLabel("Video preview unavailable")
+                            } else {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .accessibilityLabel("Loading video preview")
+                            }
+                        }
                 }
             }
         }
@@ -172,9 +184,14 @@ struct WallpaperArtwork: View {
         .task(id: item.source) {
             if case .video = item.source {
                 thumbnail = nil
-                thumbnail = await ThumbnailService.shared.image(for: item)
+                thumbnailLoadCompleted = false
+                let loadedThumbnail = await ThumbnailService.shared.image(for: item)
+                guard !Task.isCancelled else { return }
+                thumbnail = loadedThumbnail
+                thumbnailLoadCompleted = true
             } else {
                 thumbnail = nil
+                thumbnailLoadCompleted = false
             }
         }
     }

@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/4luckynikita/motionpaper/security/advisories/new
     about: Send security reports privately; never post exploit details in an issue.
   - name: Lock Screen limitations
-    url: https://github.com/4luckynikita/motionpaper/blob/main/docs/LOCK_SCREEN.md
-    about: Review the experimental companion's supported boundary and test procedure.
+    url: https://github.com/4luckynikita/motionpaper/blob/main/docs/NATIVE_LOCK_SCREEN.md
+    about: Review the native experiment's exact changes, supported boundary, and recovery procedure.

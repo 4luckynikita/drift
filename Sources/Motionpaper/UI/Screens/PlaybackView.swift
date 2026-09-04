@@ -90,9 +90,9 @@ struct PlaybackView: View {
                             .font(.system(size: 28))
                             .foregroundStyle(MotionpaperStyle.accent)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Display-native timing").font(.headline)
+                            Text("Source-aware timing").font(.headline)
                             Text(
-                                "Motionpaper polls decoded frames on each display's native cadence—up to 120 Hz on your ProMotion display—without inventing interpolated frames."
+                                "Motionpaper polls for the newest decoded frame at a source-aware cadence—up to 120 fps for 120 fps media on ProMotion—without inventing interpolated frames."
                             )
                             .font(.callout).foregroundStyle(.secondary)
                         }

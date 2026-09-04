@@ -4,7 +4,14 @@ import MotionpaperCore
 
 @MainActor
 enum DiagnosticsExporter {
-    static func text(state: PersistedState, displays: [DisplaySnapshot], status: PlaybackStatus) -> String {
+    static func text(
+        state: PersistedState,
+        displays: [DisplaySnapshot],
+        status: PlaybackStatus,
+        screenSaverInstalled: Bool? = nil,
+        nativeLockStatus: NativeAerialInstallationStatus? = nil,
+        nativeLockSupported: Bool? = nil
+    ) -> String {
         let process = ProcessInfo.processInfo
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development"
         let architecture = process.processorCount > 0 ? machineArchitecture() : "unknown"
@@ -19,6 +26,14 @@ enum DiagnosticsExporter {
         let eventLines = DiagnosticsLog.shared.events.suffix(100).map {
             "- \(ISO8601DateFormatter().string(from: $0.date)) [\($0.level)] \($0.message)"
         }.joined(separator: "\n")
+        let lockScreenLines = [
+            screenSaverInstalled.map { "- Screen Saver companion installed: \($0 ? "yes" : "no")" },
+            nativeLockSupported.map { "- Native Lock Screen platform gate: \($0 ? "supported" : "unsupported")" },
+            nativeLockStatus.map { "- Native Lock Screen state: \($0.state.rawValue)" },
+            nativeLockStatus.map {
+                "- Native wallpaper selection active: \($0.wallpaperStoreSelectsAsset ? "yes" : "no")"
+            },
+        ].compactMap { $0 }.joined(separator: "\n")
 
         return """
             Motionpaper Diagnostics
@@ -39,20 +54,38 @@ enum DiagnosticsExporter {
             --------------------------------
             \(mediaLines.isEmpty ? "- No imported media" : mediaLines)
 
+            Lock Screen
+            -----------
+            \(lockScreenLines.isEmpty ? "- Status unavailable" : lockScreenLines)
+
             Recent events
             -------------
             \(eventLines.isEmpty ? "- None" : eventLines)
             """
     }
 
-    static func export(state: PersistedState, displays: [DisplaySnapshot], status: PlaybackStatus) {
+    static func export(
+        state: PersistedState,
+        displays: [DisplaySnapshot],
+        status: PlaybackStatus,
+        screenSaverInstalled: Bool? = nil,
+        nativeLockStatus: NativeAerialInstallationStatus? = nil,
+        nativeLockSupported: Bool? = nil
+    ) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Motionpaper Diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try text(state: state, displays: displays, status: status).write(to: url, atomically: true, encoding: .utf8)
+            try text(
+                state: state,
+                displays: displays,
+                status: status,
+                screenSaverInstalled: screenSaverInstalled,
+                nativeLockStatus: nativeLockStatus,
+                nativeLockSupported: nativeLockSupported
+            ).write(to: url, atomically: true, encoding: .utf8)
         } catch {
             NSAlert(error: error).runModal()
         }

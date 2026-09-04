@@ -199,7 +199,12 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         shadeLayer.startPoint = CGPoint(x: 0.5, y: 0)
         shadeLayer.endPoint = CGPoint(x: 0.5, y: 1)
         ambientLayer.addSublayer(shadeLayer)
-        layoutSubtreeIfNeeded()
+        // The view may already be inside AppKit's first layout pass when a
+        // wallpaper window is attached. Size the new layers directly instead
+        // of recursively asking AppKit to lay out the subtree again.
+        ambientLayer.frame = bounds
+        glowLayers.forEach { $0.frame = ambientLayer.bounds }
+        shadeLayer.frame = ambientLayer.bounds
     }
 
     private func configureAmbient(scene: ProceduralScene) {

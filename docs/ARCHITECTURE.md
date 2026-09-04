@@ -10,7 +10,7 @@ Motionpaper is built around five non-negotiable properties:
 2. One source shown on several displays is decoded once and cropped independently.
 3. Playback is silent and does not participate in system media controls.
 4. Hardware and session changes recover without a black desktop or lost assignment.
-5. The user's configured macOS wallpaper is never replaced or modified.
+5. Normal desktop playback never replaces the user's configured macOS wallpaper. The separate native Lock Screen experiment may change only the current user's wallpaper data after explicit consent, with ownership checks and guarded restoration.
 
 Motionpaper targets macOS 14 and later. Release builds contain Apple silicon and Intel slices, with Apple silicon as the primary performance target.
 
@@ -45,6 +45,16 @@ Motionpaper targets macOS 14 and later. Release builds contain Apple silicon and
                     │ explicit per-user installation
                     ▼
        ~/Library/Screen Savers/Motionpaper.saver
+
+ selected wallpaper ───► Aerial preparation + validation
+                                  │ explicit Tahoe-only opt-in
+                    ┌─────────────┴──────────────┐
+                    ▼                            ▼
+       Motionpaper-owned backup         per-user Apple wallpaper data
+       and ownership receipt            manifest + media + linked store
+                                                     │
+                                                     ▼
+                                  WallpaperAgent / Aerial extension
 ```
 
 The app is an accessory/menu-bar process. SwiftUI owns the library, display, playback, and settings experience; AppKit owns desktop window placement and macOS lifecycle integration.
@@ -126,7 +136,7 @@ Each window:
 
 The exact window level is treated as a tested platform integration detail, not a generic “always on bottom” assumption. Desktop icons must remain selectable and draggable, and Show Desktop, Mission Control, Stage Manager, and full-screen Spaces must not promote the wallpaper into an application surface.
 
-Motionpaper does not set `NSWorkspace.desktopImageURL` or rewrite system wallpaper preferences. Closing these windows reveals the user's existing wallpaper.
+Normal desktop playback does not set `NSWorkspace.desktopImageURL` or rewrite system wallpaper preferences. Closing these windows reveals the user's existing wallpaper unless the user has separately enabled the native Lock Screen experiment; while that integration is active, the registered Aerial is the underlying system wallpaper.
 
 ## Display identity and reconciliation
 
@@ -159,7 +169,7 @@ Inputs to effective playback include:
 
 Suspension reasons are modeled as a set, not a stack of pause/resume commands. This prevents an unlock notification from incorrectly resuming while the display is still asleep or the user explicitly paused.
 
-When the app exits or crashes, the compositor removes its desktop windows and the existing macOS wallpaper remains. Launch-at-login uses `SMAppService`; startup tolerates display enumeration and persisted media resolution becoming available asynchronously.
+When the app exits or crashes, the compositor removes its desktop windows and the currently configured macOS wallpaper remains. In the default configuration that is the user's preexisting wallpaper; while the separately enabled native experiment is active, it is Motionpaper's registered Aerial. Launch-at-login uses `SMAppService`; startup tolerates display enumeration and persisted media resolution becoming available asynchronously.
 
 ## Persistence and recovery
 
@@ -177,13 +187,54 @@ Installation occurs only after explicit user action and copies the plug-in into 
 
 The system screen-saver host cannot reuse the main app's live security-scoped file access. When a video is selected for the companion, Motionpaper stages it at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov`, preferring a space-efficient hard link and falling back to a copy across volumes. The saver selects only the staged file's video track and falls back to its procedural animation when the file is absent or invalid. This is app-private operational data, can consume roughly the size of the source video in the copy case, and is removed when the companion is uninstalled.
 
-The saver maintains the same no-audio rule and requests aspect-fill inside each view that the system host provides. Because macOS hosts it and owns both multi-display presentation and the authentication UI, availability of animation at a particular display or lock surface is a platform decision. See [LOCK_SCREEN.md](LOCK_SCREEN.md) for the untested macOS 26 boundary.
+The saver maintains the same no-audio rule and requests aspect-fill inside each view that the system host provides. Because macOS hosts it and owns both multi-display presentation and the authentication UI, availability of animation at a particular display or lock surface is a platform decision. See [LOCK_SCREEN.md](LOCK_SCREEN.md) for the remaining lid-wake and secondary-display limits on macOS 26.
+
+## Native Aerial experiment
+
+The native Lock Screen integration is a second, independent path for Tahoe. It exists because an immediate session lock may ask `loginwindow` to compose the native desktop wallpaper without starting the selected screen saver. Motionpaper transcodes an imported video or renders a built-in scene as an Aerial-compatible movie, registers an owned asset in the current user's private wallpaper manifest, and changes the per-user wallpaper store to a global linked Aerial selection. `WallpaperAgent` and Apple's Aerial extension render the resulting surfaces; Motionpaper never overlays or replaces authentication controls.
+
+This is an undocumented integration, not a supported Apple API. It is **EXPERIMENTAL on macOS 26.5.1 build 25F80**. Repeated Control–Command–Q, Power/Touch ID, lid close/wake, and long-loop playback are verified on one 2023 14-inch M3 Pro MacBook Pro; multiple-display Lock Screen behavior remains unverified. Activation is gated to that exact build and fails closed when required files or schema are unfamiliar.
+
+The live Apple-owned paths are:
+
+```text
+~/Library/Application Support/com.apple.wallpaper/aerials/manifest/entries.json
+~/Library/Application Support/com.apple.wallpaper/aerials/videos/<asset-uuid>.mov
+~/Library/Application Support/com.apple.wallpaper/aerials/thumbnails/<asset-uuid>.png
+~/Library/Application Support/com.apple.wallpaper/Store/Index.plist
+```
+
+Motionpaper-owned recovery state is held at:
+
+```text
+~/Library/Application Support/Motionpaper/Native Lock Screen/Backups/
+~/Library/Application Support/Motionpaper/Native Lock Screen/Prepared/
+```
+
+The backup directory also contains a persistent `.lifecycle.lock` and may briefly contain ownership-marked `.transaction*` rollback workspaces. These serialize multiple app instances and make interrupted filesystem operations detectable.
+
+The preparation pipeline produces a silent `.mov` with exactly one HEVC Main 10 video track, conservative seek/key-frame properties, and a validated PNG preview. It does not alter imported source media. Built-in procedural scenes are rendered locally into this same format.
+
+Filesystem changes are serialized as one ownership-aware transaction:
+
+1. Validate canonical roots, reject symbolic links and unexpected file types, parse both live stores, and inspect compressed media.
+2. Save the pre-integration manifest and wallpaper store, plus a receipt containing the installation UUID, asset UUID, owned filenames, and SHA-256 hashes. The owned manifest asset also records the current wallpaper's display title.
+3. Stage prepared media and replacements, then atomically install the owned Aerial asset and linked selection.
+4. Roll every touched path back if an operation fails before commit.
+5. On update, mint a fresh asset UUID and remove only superseded data that still matches the receipt.
+6. On disable, merge-remove only Motionpaper-tagged manifest entries. Restore previous wallpaper nodes only if the current linked selection still references Motionpaper's recorded asset; preserve any wallpaper the user selected afterward, and fail closed if an owned and newer choice coexist inside one private top-level node.
+
+Filesystem rollback applies to failures before commit. Identity-scoped process replacement plus fresh-agent and committed-state verification follow commit; a failure there is surfaced as a recoverable installed state rather than an unsafe blind revert.
+
+Changing to linked mode temporarily replaces the current desktop wallpaper, selected screen saver, and existing per-display/per-Space choices, so those nodes are backed up and the UI must disclose the effect before activation. During activation or restore, an independent `/bin/sh` watchdog holds the cross-process lock, briefly stops the current user's `WallpaperAgent` and Aerial extension, kills only those frozen identities, and issues a non-forcing launchd start request even if the app exits during the transaction. Motionpaper then independently requires a different trusted `WallpaperAgent` plus the expected committed native state; a demand-driven respawn is accepted. This can cause a brief desktop flash. While active, changing the all-display Motionpaper item automatically refreshes the native copy only if the full stored selection still exactly matches Motionpaper. After activation, Motionpaper leaves lock and unlock lifecycle management to macOS; it does not observe lock-state events or restart wallpaper processes at lock time. No system executable is changed, and no keyboard or authentication data is observed.
+
+See [NATIVE_LOCK_SCREEN.md](NATIVE_LOCK_SCREEN.md) for the complete path inventory, recovery procedure, limitations, and research provenance.
 
 ## Privacy and network boundary
 
 Core playback is entirely local. Motionpaper does not contain an account system, advertising SDK, analytics SDK, telemetry client, or upload path. User media, paths, frames, thumbnails, display data, and preferences stay on the Mac.
 
-No Accessibility, Screen Recording, camera, microphone, or administrator permission is required. The project should continue to use the smallest practical set of Apple frameworks and entitlements.
+No Accessibility, Screen Recording, camera, microphone, or administrator permission is required. The native experiment likewise requires no root access, SIP change, protected-system write, input interception, or authentication plug-in. The project should continue to use the smallest practical set of Apple frameworks and entitlements.
 
 See [PRIVACY.md](PRIVACY.md) for the user-facing data inventory.
 
@@ -191,7 +242,9 @@ See [PRIVACY.md](PRIVACY.md) for the user-facing data inventory.
 
 Pure logic tests cover per-display crop transforms, focal-point clamping, stable built-in IDs, Codable round trips, persisted-state repair, atomic persistence, corrupt-state preservation, and missing-file validation.
 
-The packaged executable also has self-test and synthetic-video decode smoke-test paths for release validation. Manual tests remain required for compositor/window-level behavior, Spaces, Stage Manager, Now Playing exclusion, hardware decode, ProMotion, power measurements, display hot-plugging, and the system screen-saver host.
+The packaged executable also has self-test and synthetic-video decode smoke-test paths for release validation. Pure native-integration tests use isolated directory trees and mutation checkpoints to cover schema rejection, ownership collisions, atomic commit, rollback, update, and conditional restoration without touching live wallpaper data. These tests do not establish real Lock Screen behavior.
+
+Manual tests remain required for compositor/window-level behavior, Spaces, Stage Manager, Now Playing exclusion, hardware decode, ProMotion, power measurements, display hot-plugging, the system screen-saver host, and every native Aerial presentation path. Native testing must separately record immediate lock, Touch ID/power, lid wake, subsequent locks after cache reuse, multiple displays, disable/restore, a later user wallpaper choice, and process interruption during activation. The isolated suite models process interruption; crash-consistent persistence across sudden power loss has not been established and is not a claimed guarantee.
 
 The supported developer commands are:
 
@@ -210,7 +263,8 @@ For IDE development, open `Package.swift` in Xcode. The canonical universal rele
 - Audio or audio-reactive wallpapers
 - Cross-device synchronization
 - Spanning one frame across multiple displays
-- Replacing the macOS wallpaper database
+- Modifying protected macOS system files or another user's wallpaper data
+- Replacing, patching, or injecting into authentication and login-window components
 - Mac App Store packaging
 - FileVault, cold-boot, logged-out, or modified authentication screens
 

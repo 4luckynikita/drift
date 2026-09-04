@@ -19,7 +19,7 @@ body:
         - Desktop playback
         - Multiple displays
         - Power or performance
-        - Lock Screen companion (experimental)
+        - Lock Screen integrations (experimental)
         - Building from source
         - Something else
     validations:

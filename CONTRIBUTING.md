@@ -73,17 +73,19 @@ Test display-related changes with at least the built-in panel and one external d
 
 Performance pull requests should include the source resolution/frame rate, display setup, Mac model, macOS version, power source, measurement method, and before/after results. Avoid optimization claims based on Debug builds.
 
-### Lock-screen companion
+### Lock Screen integrations
 
-Changes to `Motionpaper.saver` need extra care:
+Changes to `Motionpaper.saver` or the private native Aerial route need extra care:
 
 - Keep installation per-user and explicitly initiated.
 - Do not request administrator access, alter SIP, inject into `loginwindow`, install a daemon, or modify authentication components.
 - Preserve a complete uninstall path.
 - Keep the feature labeled experimental and document the exact macOS version and lock path tested.
 - Never represent FileVault unlock, cold boot, or logged-out login as supported.
+- Keep native activation fail-closed by exact OS version. Test its filesystem logic only against isolated roots; never point automated tests at a developer's live wallpaper library.
+- Treat the ownership receipt, hashes, original-file backups, atomic transaction, newer-choice preservation, and fresh trusted-agent identity plus committed-state verification as required safety invariants.
 
-See [docs/LOCK_SCREEN.md](docs/LOCK_SCREEN.md) for the supported boundary.
+See [docs/LOCK_SCREEN.md](docs/LOCK_SCREEN.md) for the screen-saver boundary and [docs/NATIVE_LOCK_SCREEN.md](docs/NATIVE_LOCK_SCREEN.md) for every native path, transaction rule, and recovery step.
 
 ### Accessibility and privacy
 

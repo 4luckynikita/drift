@@ -44,8 +44,5 @@ struct StudioView: View {
         }
         .frame(minWidth: 860, minHeight: 560)
         .preferredColorScheme(.dark)
-        .alert(item: $model.notice) { notice in
-            Alert(title: Text(notice.title), message: Text(notice.message), dismissButton: .default(Text("OK")))
-        }
     }
 }

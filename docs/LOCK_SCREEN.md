@@ -1,6 +1,15 @@
 # Lock Screen Companion
 
-> **Experimental and untested on this machine.** The companion changes files in your user Library. Neither manual-lock nor lid-wake presentation has been physically verified on macOS 26.5.1. Read the limits and known OS bugs below before installing.
+> **Experimental.** Preview and Motionpaper's explicit **Start Selected Screen Saver** action are verified on the target macOS 26.5.1 Mac. Direct Control–Command–Q and power/Touch ID locks on that machine bypass the legacy saver; lid wake and secondary-display presentation remain unverified. Read the limits and known OS bugs below before installing.
+
+This document covers Motionpaper's public-framework screen-saver companion. Motionpaper also has a separate, opt-in [native Tahoe Lock Screen experiment](NATIVE_LOCK_SCREEN.md) that changes the current user's private Aerial wallpaper data. Their files are installed and removed independently, but native enable temporarily replaces Tahoe's selected screen-saver node; switching back to the companion can therefore require selecting it again in System Settings.
+
+| Integration | What macOS starts | Content | Per-user system data changed |
+| --- | --- | --- | --- |
+| Screen-saver companion | `ScreenSaverEngine` and `Motionpaper.saver` | Video or procedural fallback | `~/Library/Screen Savers/Motionpaper.saver` |
+| Native Tahoe experiment | `WallpaperAgent` and Apple's Aerial extension | Prepared video only | Aerial manifest, media, preview, and wallpaper-store selection |
+
+The native integration is hardware-validated for repeated direct lock, Power/Touch ID, lid close/wake, and long-loop playback on one M3 Pro MacBook Pro running macOS 26.5.1 build 25F80, the only build currently allowlisted for activation. Its multi-display Lock Screen behavior remains unverified. For the companion, preview and the explicit start action are verified, while direct lock is confirmed to bypass it on the target Mac.
 
 ## What Motionpaper provides
 
@@ -18,7 +27,7 @@ Choosing **Install Companion** in Motionpaper copies it for the current user to:
 
 The app does not select the screen saver on your behalf. After installation, open **System Settings → Wallpaper → Screen Saver** and select Motionpaper manually.
 
-Apple documents [how to lock the screen](https://support.apple.com/guide/mac-help/mchl8e8b6a34/mac) and [how to start a configured screen saver](https://support.apple.com/guide/mac-help/mchl4b68853d/mac). On Tahoe, Control–Command–Q may keep showing the static system wallpaper instead of immediately presenting a third-party saver. Legacy `.saver` modules remain hosted through macOS's compatibility path, and their presentation around the authentication UI remains controlled by macOS.
+Apple documents [how to lock the screen](https://support.apple.com/guide/mac-help/mchl8e8b6a34/mac) and [how to start a configured screen saver](https://support.apple.com/guide/mac-help/mchl4b68853d/mac). On Tahoe, Control–Command–Q may keep showing the current system wallpaper instead of immediately presenting a third-party saver. Legacy `.saver` modules remain hosted through macOS's compatibility path, and their presentation around the authentication UI remains controlled by macOS.
 
 ## Expected behavior
 
@@ -49,6 +58,8 @@ Multi-display Lock Screen behavior is also **UNTESTED and OS-dependent**. The li
 
 Motionpaper does not promise to stay visible behind every revision of the macOS password prompt. Apple owns that secure surface and can change its composition without maintaining third-party screen-saver behavior.
 
+For a local video, the separate native experiment is designed for the case where immediate lock chooses the system wallpaper rather than this screen saver. It is not an escalation of the companion and does not make the companion's behavior more deterministic. Review its additional filesystem effects before enabling it.
+
 ## System changes and safety
 
 Installing the companion makes scoped, per-user filesystem changes. It creates or replaces Motionpaper's own bundle at `~/Library/Screen Savers/Motionpaper.saver`. Motionpaper requires its bundled ownership marker and expected metadata, and refuses to update or remove bundles that do not match. The app may also stage the current all-displays video in its Application Support directory. Deliberate same-user tampering is outside this ownership boundary.
@@ -63,6 +74,8 @@ It does **not**:
 - Patch, inject into, or replace `loginwindow`
 - Read passwords, authentication state, keyboard input, microphone, or camera data
 - Change the FileVault or boot login background
+
+Those statements apply to the screen-saver companion described here. The separate native experiment still avoids administrator access, protected system files, and authentication changes, but it intentionally changes the signed-in user's actual wallpaper selection and private per-user Aerial files. See [NATIVE_LOCK_SCREEN.md](NATIVE_LOCK_SCREEN.md) for its exact paths and guarded restore behavior.
 
 Installation and removal are explicit operations. Before uninstalling, select a different screen saver in System Settings to avoid leaving macOS pointed at a removed, cached legacy module. **Uninstall Companion** moves only the marker-verified per-user `Motionpaper.saver` bundle to Trash and removes Motionpaper's staged compatibility file. It does not delete source videos or alter the selected macOS wallpaper.
 
@@ -94,7 +107,7 @@ Perform this test only after reviewing the system-change section above:
 4. Use the system Preview control first. Confirm on the main display that animation is silent and exits immediately on input. Treat secondary-display rendering as a separate, unverified result on macOS 26.
 5. Save work, then choose **Start Selected Screen Saver** in Motionpaper. This starts the selected saver through Apple's system engine; it does not change the password requirement.
 6. Record whether animation remains visible before and while the authentication UI appears. Do not include a visible password or private notification content in a bug-report recording.
-7. Unlock, then test Control–Command–Q separately. Record a static system wallpaper on this path as a Tahoe composition result, not as proof that the explicit screen-saver path failed.
+7. Unlock, then test Control–Command–Q separately. Record the current system wallpaper appearing on this path as a Tahoe composition result, not as proof that the explicit screen-saver path failed.
 8. Confirm that desktop playback resumes once, without duplicate windows.
 9. Sleep the Mac, wake it by opening the lid, and record that result separately as **untested lid-wake behavior**.
 10. Select a different screen saver in System Settings, then choose **Uninstall Companion** in Motionpaper. Verify that `~/Library/Screen Savers/Motionpaper.saver` no longer exists and that the replacement still works.
@@ -117,7 +130,9 @@ These are reported macOS 26 legacy-saver host failures, not supported behavior. 
 
 ### Preview works but Control–Command–Q is static
 
-Use Motionpaper's **Start Selected Screen Saver** action and test Control–Command–Q separately. The latter may continue to show Tahoe's static system wallpaper. The explicit action starts the selected saver, while macOS decides whether and when to require authentication from the user's Lock Screen settings. Report the exact macOS version and which path you tested. Do not disable SIP, change protected files, or install third-party login-window modifications to work around it.
+Use Motionpaper's **Start Selected Screen Saver** action and test Control–Command–Q separately. The latter may continue to show Tahoe's current system wallpaper. The explicit action starts the selected saver, while macOS decides whether and when to require authentication from the user's Lock Screen settings. Report the exact macOS version and which path you tested.
+
+For a local video, you may separately review the [native Tahoe Lock Screen experiment](NATIVE_LOCK_SCREEN.md). It targets the native wallpaper path and is physically validated on one M3 Pro MacBook Pro, while remaining private, experimental, build-gated, and unverified on multi-display Lock Screens. Do not disable SIP, change protected system files, intercept the power button, or install login-window or authentication modifications to work around either path.
 
 ### The saver uses the fallback
 
