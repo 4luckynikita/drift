@@ -1,4 +1,5 @@
 .DS_Store
+.motionpaper-output.lock
 .build/
 .swiftpm/
 /build/

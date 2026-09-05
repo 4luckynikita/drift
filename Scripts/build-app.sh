@@ -5,6 +5,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
+if [[ "${MOTIONPAPER_OUTPUT_LOCK_HELD:-0}" != "1" ]]; then
+    exec "${SCRIPT_DIR}/with-output-lock.sh" "${SCRIPT_DIR}/build-app.sh" "$@"
+fi
+
 if [[ -n "${DEVELOPER_DIR:-}" ]]; then
     DEVELOPER_DIRECTORY="${DEVELOPER_DIR}"
 elif [[ -x /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift ]]; then

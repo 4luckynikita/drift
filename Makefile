@@ -43,4 +43,4 @@ format:
 	fi
 
 clean:
-	/bin/rm -rf -- "$(CURDIR)/build" "$(CURDIR)/.build"
+	./Scripts/with-output-lock.sh /bin/rm -rf -- "$(CURDIR)/build" "$(CURDIR)/.build"

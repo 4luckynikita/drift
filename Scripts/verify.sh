@@ -5,6 +5,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
+if [[ "${MOTIONPAPER_OUTPUT_LOCK_HELD:-0}" != "1" ]]; then
+    exec "${SCRIPT_DIR}/with-output-lock.sh" "${SCRIPT_DIR}/verify.sh" "$@"
+fi
+
 if [[ -n "${DEVELOPER_DIR:-}" ]]; then
     DEVELOPER_DIRECTORY="${DEVELOPER_DIR}"
 elif [[ -x /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift ]]; then
@@ -18,7 +22,8 @@ if [[ ! -x "${DEVELOPER_DIRECTORY}/Toolchains/XcodeDefault.xctoolchain/usr/bin/s
 fi
 export DEVELOPER_DIR="${DEVELOPER_DIRECTORY}"
 
-APP_PATH="${1:-${MOTIONPAPER_APP_PATH:-${REPOSITORY_ROOT}/build/Release/Motionpaper.app}}"
+BUILD_ROOT="${MOTIONPAPER_BUILD_ROOT:-${REPOSITORY_ROOT}/build}"
+APP_PATH="${1:-${MOTIONPAPER_APP_PATH:-${BUILD_ROOT}/Release/Motionpaper.app}}"
 APP_EXECUTABLE="${APP_PATH}/Contents/MacOS/Motionpaper"
 APP_INFO_PLIST="${APP_PATH}/Contents/Info.plist"
 APP_ICON="${APP_PATH}/Contents/Resources/AppIcon.icns"

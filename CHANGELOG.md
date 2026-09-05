@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Stop display-link ticks for fully static gradients and coalesce paused preview updates into a single render.
 - Cancel superseded legacy compatibility preparation, clean only ownership-marked abandoned workspaces, and reuse one validated procedural derivative when native and screen-saver integrations request identical media.
 - Preserve the visible global crop when migrating older linked-display settings and repair malformed gradient field identifiers deterministically so unchanged media is not regenerated after relaunch.
+- Serialize release-output assembly so concurrent developer builds cannot nest or invalidate the signed app bundle.
 - Encode and validate the HEVC temporal-layer metadata required by Tahoe's native Aerial player, preventing the first unlock from poisoning subsequent Lock Screen playback.
 - Prevent a successful native activation from being reported as failed when `WallpaperAgent` respawns during watchdog cleanup; success now requires independent verification of a fresh trusted agent and the expected committed state.
 - Finish post-commit wallpaper-service convergence after a quit or task cancellation so a completed native transaction cannot be surfaced as an interrupted failure.
