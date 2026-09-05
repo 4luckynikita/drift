@@ -1349,7 +1349,7 @@ final class NativeLockScreenManager: ObservableObject {
 
     /// Bump whenever the prepared native movie contract changes. Older ownership receipts have no
     /// source fingerprint, so the temporal-layer rollout naturally reconciles once on first launch.
-    nonisolated private static let nativeMediaPreparationRevision = 1
+    nonisolated private static let nativeMediaPreparationRevision = 2
 
     nonisolated private static func path(_ candidate: URL, isWithin root: URL) -> Bool {
         let candidatePath = candidate.standardizedFileURL.path

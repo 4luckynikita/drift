@@ -17,12 +17,12 @@ This mechanism is inferred from the on-disk format and independent open-source r
 The native path is deliberately opt-in and should be offered only when all of the following are true:
 
 - The Mac is running macOS Tahoe 26.5.1 with Darwin build `25F80`. Activation is fail-closed on every other build; an existing installation can still be restored after an OS update.
-- The selected imported video or built-in Motionpaper scene can be prepared as a compatible Aerial movie.
+- The selected imported video, built-in Motionpaper scene, or saved custom gradient can be prepared as a compatible Aerial movie.
 - The user's Aerial manifest and wallpaper store are present, regular files, and structurally valid.
 - There is enough free space for the prepared movie, the installed copy, a PNG preview, and backups.
 - The user accepts that enabling the feature changes the actual macOS wallpaper selection for all displays and Spaces.
 
-The system-facing asset is always video-only. Imported movies are transcoded; Motionpaper renders each built-in procedural scene into the same compatibility format before registration.
+The system-facing asset is always video-only. Imported movies are transcoded; Motionpaper renders built-in scenes and saved custom gradients into the same compatibility format before registration.
 
 ## Exact per-user changes
 
@@ -84,6 +84,8 @@ The Aerial renderer is stricter than normal AVFoundation playback. Motionpaper p
 - Accompanied by one valid, non-empty PNG preview
 
 These restrictions are an empirical compatibility profile, not a format specification published by Apple. A video that plays correctly in Motionpaper can still be rejected for the native experiment. The original source file is never modified.
+
+For a procedural source, Motionpaper renders exactly one mathematical loop from the same canonical graph used by the desktop and app preview. The saved gradient speed changes the encoded loop duration; the desktop-wide playback-speed preference is intentionally not baked into the system asset. Changing the definition produces a new source fingerprint and a freshly validated native copy.
 
 The temporal-layer check is required for lifecycle safety, not visual quality. On the audited Tahoe build, a movie without that metadata can play on the first lock, fail when the session unlocks, and leave Apple's Aerial player unable to start on later locks. Motionpaper inspects every compressed output sample and refuses activation unless the complete hierarchy is present.
 
@@ -152,7 +154,7 @@ Those boundaries are intentional. Authentication and system-integrity modificati
 - **FileVault and cold boot are unsupported.** Before the user unlocks an encrypted volume and a user session exists, the per-user files above are unavailable.
 - **Logged-out and user-selection screens are unsupported.** The integration belongs to one signed-in user session.
 - **OS updates can break it.** A private schema, provider behavior, cache rule, or media requirement can change without deprecation or notice. Motionpaper therefore allows new activation only on 26.5.1 build `25F80` until another build is audited; restore remains available.
-- **The screen-saver companion remains the fallback.** It uses a public framework and can show Motionpaper's procedural animation, but immediate locking may still choose the native wallpaper instead of starting that saver.
+- **The screen-saver companion remains the fallback.** It uses a public framework and can show an exact staged copy of the selected Motionpaper gradient or video, but immediate locking may still choose the native wallpaper instead of starting that saver.
 
 When testing a candidate build, exercise at least three consecutive lock/unlock cycles before restoring the original setup, then leave one lock active beyond the source movie's duration. Test Control–Command–Q, the power/Touch ID button, lid close/wake, and **Start Selected Screen Saver** independently; one successful first lock is not sufficient validation.
 

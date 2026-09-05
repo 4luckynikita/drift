@@ -4,8 +4,23 @@ import MotionpaperCore
 import QuartzCore
 
 enum ActiveRenderSource {
-    case procedural(ProceduralScene)
+    case procedural(ProceduralGradientDefinition)
     case video(SharedVideoSource)
+
+    /// A procedural field with no motion or no visible glows is a genuinely
+    /// static image. Keeping MTKView's display link alive for it would spend a
+    /// full display-rate render loop producing identical pixels.
+    var requiresContinuousFrames: Bool {
+        switch self {
+        case .procedural(let definition):
+            definition.motionAmount > 0.0001
+                && definition.fields.contains {
+                    $0.strength * $0.color.alpha > 0.0001
+                }
+        case .video:
+            true
+        }
+    }
 }
 
 /// Renders decoded videos and canonical built-in scenes into the view's Metal
@@ -20,27 +35,75 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
 
     private let commandQueue: MTLCommandQueue
     private let coreImageContext: CIContext
+    private let proceduralWorkspace = ProceduralSceneRenderWorkspace()
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     private let ambientLayer = CALayer()
-    private let glowLayers = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
+    private let pausedSnapshotView = PausedSnapshotView()
+    private var glowLayers: [CAGradientLayer] = []
     private let shadeLayer = CAGradientLayer()
     private var ambientIsPaused = false
     private var proceduralElapsedAtAnchor = 0.0
     private var proceduralAnchorHostTime = WallpaperRenderView.proceduralEpoch
     private var proceduralPlaybackRate = 1.0
     private var proceduralClockIsRunning = true
+    private var oneFrameRequestIsScheduled = false
+    private var requestedAnimationActive = false
+    private var pausedSnapshotImage: CGImage?
+    private var configurationDeferralDepth = 0
+    private var hasDeferredFrameRequest = false
 
-    var renderSource: ActiveRenderSource = .procedural(.aurora) {
+    /// Used by the deterministic screenshot command to verify that a paused,
+    /// offscreen SwiftUI preview has produced canonical pixels without relying
+    /// on CAMetalLayer readback support.
+    private(set) var hasPausedSnapshot = false
+    var pausedSnapshotHasColorVariation: Bool {
+        guard let image = pausedSnapshotImage,
+            let data = image.dataProvider?.data,
+            let bytes = CFDataGetBytePtr(data),
+            image.bitsPerPixel >= 32,
+            image.width > 1,
+            image.height > 1
+        else { return false }
+
+        var minimum = UInt8.max
+        var maximum = UInt8.min
+        let bytesPerPixel = image.bitsPerPixel / 8
+        for yStep in 1...7 {
+            let y = min(image.height - 1, image.height * yStep / 8)
+            for xStep in 1...7 {
+                let x = min(image.width - 1, image.width * xStep / 8)
+                let offset = y * image.bytesPerRow + x * bytesPerPixel
+                for component in 0..<3 {
+                    minimum = min(minimum, bytes[offset + component])
+                    maximum = max(maximum, bytes[offset + component])
+                }
+            }
+        }
+        return Int(maximum) - Int(minimum) >= 8
+    }
+
+    var renderSource: ActiveRenderSource = .procedural(ProceduralScene.aurora.definition) {
         didSet { updateSourceAppearance() }
     }
     var scaleMode: WallpaperScaleMode = .fill {
-        didSet { requestOneFrame() }
+        didSet {
+            if scaleMode != oldValue { requestOneFrame() }
+        }
     }
     var focalPoint: NormalizedPoint = .center {
-        didSet { requestOneFrame() }
+        didSet {
+            if focalPoint != oldValue { requestOneFrame() }
+        }
+    }
+    var zoom = 1.0 {
+        didSet {
+            if zoom != oldValue { requestOneFrame() }
+        }
     }
     var fitBackgroundHex = "090A12" {
-        didSet { requestOneFrame() }
+        didSet {
+            if fitBackgroundHex != oldValue { requestOneFrame() }
+        }
     }
 
     init(frame: CGRect, maximumFramesPerSecond: Int) {
@@ -69,7 +132,8 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         layerContentsRedrawPolicy = .duringViewResize
         setAccessibilityElement(false)
         buildAmbientLayers()
-        configureAmbient(scene: .aurora)
+        buildPausedSnapshotView()
+        configureAmbient(definition: ProceduralScene.aurora.definition)
         updateDrawableSize()
     }
 
@@ -86,12 +150,15 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         glowLayers.forEach { $0.frame = ambientLayer.bounds }
         shadeLayer.frame = ambientLayer.bounds
         CATransaction.commit()
+        pausedSnapshotView.frame = bounds
         updateDrawableSize()
+        scheduleOneFrameAfterLayoutIfNeeded()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         updateDrawableSize()
+        scheduleOneFrameAfterLayoutIfNeeded()
     }
 
     override func viewDidChangeBackingProperties() {
@@ -103,23 +170,29 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         autoreleasepool {
-            guard drawableSize.width > 0, drawableSize.height > 0,
-                let drawable = currentDrawable,
-                let commandBuffer = commandQueue.makeCommandBuffer()
-            else { return }
+            guard drawableSize.width > 0, drawableSize.height > 0 else { return }
 
             let viewport = CGSize(width: drawableSize.width, height: drawableSize.height)
             let bounds = CGRect(origin: .zero, size: viewport)
             let image: CIImage
             switch renderSource {
-            case .procedural(let scene):
+            case .procedural(let definition):
                 let elapsed = proceduralElapsed(at: CACurrentMediaTime())
-                let phase = ProceduralSceneGeometry.phase(elapsed: elapsed)
+                // ActiveRenderSource stores a repaired definition, so avoid the
+                // allocating repair path on every display frame.
+                let phase = ProceduralSceneGeometry.phase(
+                    elapsed: elapsed * definition.motionSpeed
+                )
                 guard
-                    let proceduralImage = try? ProceduralSceneImageRenderer.aspectFilledImage(
-                        scene: scene,
+                    let proceduralImage = try? ProceduralSceneImageRenderer.preparedImage(
+                        definition: definition,
                         phase: phase,
-                        viewport: viewport
+                        viewport: viewport,
+                        scaleMode: scaleMode,
+                        focalPoint: focalPoint,
+                        zoom: zoom,
+                        fitBackground: CIColor(hex: fitBackgroundHex),
+                        workspace: proceduralWorkspace
                     )
                 else { return }
                 image = proceduralImage
@@ -128,6 +201,14 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
                 guard let buffer = source.currentPixelBuffer() else { return }
                 image = preparedVideoImage(buffer: buffer, source: source, viewport: viewport)
             }
+
+            if isPaused, case .procedural = renderSource {
+                updatePausedSnapshot(with: image, bounds: bounds)
+            }
+
+            guard let drawable = currentDrawable,
+                let commandBuffer = commandQueue.makeCommandBuffer()
+            else { return }
             coreImageContext.render(
                 image.cropped(to: bounds),
                 to: drawable.texture,
@@ -154,34 +235,67 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         hostTime: CFTimeInterval
     ) {
         preferredFramesPerSecond = max(1, frameRateLimit)
+        requestedAnimationActive = active
         updateProceduralClock(active: active, playbackRate: playbackRate, hostTime: hostTime)
+        let shouldAnimate = active && renderSource.requiresContinuousFrames
         switch renderSource {
         case .procedural:
-            isPaused = !active
+            isPaused = !shouldAnimate
             setAmbientAnimation(active: false)
-            if !active { requestOneFrame() }
+            if shouldAnimate {
+                hidePausedSnapshot()
+            } else {
+                requestOneFrame()
+            }
         case .video:
-            isPaused = !active
-            setAmbientAnimation(active: active)
-            if !active { requestOneFrame() }
+            isPaused = !shouldAnimate
+            setAmbientAnimation(active: shouldAnimate)
+            hidePausedSnapshot()
+            if !shouldAnimate { requestOneFrame() }
+        }
+    }
+
+    /// Coalesces source/framing mutations into one paused render. Display
+    /// assignment updates commonly change crop, focus, zoom, and fit color in
+    /// one transaction; rendering after every individual property would create
+    /// four redundant full-size CI→CGImage snapshots per display.
+    func performConfigurationUpdates(_ updates: () -> Void) {
+        configurationDeferralDepth += 1
+        updates()
+        configurationDeferralDepth -= 1
+        if configurationDeferralDepth == 0, hasDeferredFrameRequest {
+            hasDeferredFrameRequest = false
+            requestOneFrame()
         }
     }
 
     private func updateSourceAppearance() {
         updateDrawableSize()
         switch renderSource {
-        case .procedural(let scene):
-            configureAmbient(scene: scene)
+        case .procedural(let definition):
+            configureAmbient(definition: definition)
             ambientLayer.isHidden = false
+            isPaused = !(requestedAnimationActive && renderSource.requiresContinuousFrames)
+            if !isPaused {
+                hidePausedSnapshot()
+            }
             requestOneFrame()
         case .video:
-            configureAmbient(scene: .aurora)
+            configureAmbient(definition: ProceduralScene.aurora.definition)
             ambientLayer.isHidden = false
+            // Give a newly prepared decoder a chance to publish its first
+            // frame. The coordinator immediately applies the real playback
+            // policy (and pauses this again when appropriate).
             isPaused = false
+            hidePausedSnapshot()
         }
     }
 
     private func requestOneFrame() {
+        guard configurationDeferralDepth == 0 else {
+            hasDeferredFrameRequest = true
+            return
+        }
         guard isPaused else { return }
         draw()
     }
@@ -206,6 +320,28 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         )
         if drawableSize != size {
             drawableSize = size
+            scheduleOneFrameAfterLayoutIfNeeded()
+        }
+    }
+
+    private func scheduleOneFrameAfterLayoutIfNeeded() {
+        guard configurationDeferralDepth == 0 else {
+            hasDeferredFrameRequest = true
+            return
+        }
+        guard isPaused, !oneFrameRequestIsScheduled,
+            bounds.width > 0, bounds.height > 0
+        else { return }
+        oneFrameRequestIsScheduled = true
+        // Paused library/editor previews are frequently configured before
+        // AppKit supplies a window/currentDrawable. Draw after layout unwinds;
+        // viewDidMoveToWindow schedules again if an earlier attempt had no
+        // drawable, without recursively entering MTKView layout.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.oneFrameRequestIsScheduled = false
+            guard self.window != nil else { return }
+            self.requestOneFrame()
         }
     }
 
@@ -243,7 +379,8 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
             sourceSize: sourceSize,
             viewportSize: viewport,
             mode: scaleMode,
-            focalPoint: focalPoint
+            focalPoint: focalPoint,
+            zoom: zoom
         )
         guard plan.sourceRect.width > 0, plan.sourceRect.height > 0 else {
             return CIImage(color: CIColor(red: 0.03, green: 0.03, blue: 0.06)).cropped(
@@ -272,13 +409,6 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         ambientLayer.masksToBounds = true
         ambientLayer.isOpaque = true
         layer?.addSublayer(ambientLayer)
-
-        for glow in glowLayers {
-            glow.type = .radial
-            glow.locations = [0, 0.42, 1]
-            glow.opacity = 0.92
-            ambientLayer.addSublayer(glow)
-        }
         shadeLayer.colors = [NSColor.clear.cgColor, NSColor.black.withAlphaComponent(0.42).cgColor]
         shadeLayer.locations = [0.34, 1]
         shadeLayer.startPoint = CGPoint(x: 0.5, y: 0)
@@ -292,57 +422,108 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         shadeLayer.frame = ambientLayer.bounds
     }
 
-    private func configureAmbient(scene: ProceduralScene) {
-        let palette = scene.palette
+    private func buildPausedSnapshotView() {
+        pausedSnapshotView.frame = bounds
+        pausedSnapshotView.autoresizingMask = [.width, .height]
+        pausedSnapshotView.isHidden = true
+        addSubview(pausedSnapshotView)
+    }
+
+    private func updatePausedSnapshot(with image: CIImage, bounds: CGRect) {
+        guard
+            let snapshot = coreImageContext.createCGImage(
+                image.cropped(to: bounds),
+                from: bounds,
+                format: .RGBA8,
+                colorSpace: colorSpace
+            )
+        else { return }
+
+        pausedSnapshotImage = snapshot
+        pausedSnapshotView.image = snapshot
+        pausedSnapshotView.isHidden = false
+        hasPausedSnapshot = true
+    }
+
+    private func hidePausedSnapshot() {
+        guard hasPausedSnapshot || !pausedSnapshotView.isHidden else { return }
+        pausedSnapshotView.isHidden = true
+        pausedSnapshotView.image = nil
+        pausedSnapshotImage = nil
+        hasPausedSnapshot = false
+    }
+
+    private func configureAmbient(definition proposedDefinition: ProceduralGradientDefinition) {
+        let definition = proposedDefinition.repaired()
+        reconcileAmbientGlowLayers(count: definition.fields.count)
+        let sample = ProceduralSceneGeometry.sample(phase: 0, definition: definition)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        ambientLayer.backgroundColor = palette.background.cgColor
+        ambientLayer.backgroundColor = definition.background.cgColor
         for (index, glow) in glowLayers.enumerated() {
-            let color = palette.glows[index].cgColor
+            guard index < definition.fields.count, index < sample.glows.count else { continue }
+            let color = definition.fields[index].effectiveColor.cgColor
+            let geometry = sample.glows[index]
             glow.colors = [
                 color,
                 color.copy(alpha: 0.36) ?? color,
                 color.copy(alpha: 0) ?? NSColor.clear.cgColor,
             ]
-            glow.startPoint = Self.ambientPositions[index][0]
-            glow.endPoint = CGPoint(
-                x: glow.startPoint.x + (index == 1 ? 0.70 : 0.58),
-                y: glow.startPoint.y + 0.68
-            )
+            glow.startPoint = geometry.center.cgPoint
+            glow.endPoint = Self.ambientEndPoint(for: geometry)
         }
         CATransaction.commit()
-        installAmbientAnimations()
+        installAmbientAnimations(definition: definition)
     }
 
-    private func installAmbientAnimations() {
+    private func reconcileAmbientGlowLayers(count: Int) {
+        let safeCount = min(
+            max(count, ProceduralGradientDefinition.fieldCountRange.lowerBound),
+            ProceduralGradientDefinition.fieldCountRange.upperBound
+        )
+        while glowLayers.count > safeCount {
+            glowLayers.removeLast().removeFromSuperlayer()
+        }
+        while glowLayers.count < safeCount {
+            let glow = CAGradientLayer()
+            glow.type = .radial
+            glow.locations = [0, 0.42, 1]
+            glow.opacity = 0.92
+            glow.frame = ambientLayer.bounds
+            ambientLayer.insertSublayer(glow, below: shadeLayer)
+            glowLayers.append(glow)
+        }
+    }
+
+    private func installAmbientAnimations(definition: ProceduralGradientDefinition) {
+        let phases = [0.0, 2 * Double.pi / 3, 4 * Double.pi / 3, 0.0]
+        let samples = phases.map {
+            ProceduralSceneGeometry.sample(phase: $0, definition: definition)
+        }
         for (index, glow) in glowLayers.enumerated() {
-            let positions = Self.ambientPositions[index]
+            guard samples.allSatisfy({ index < $0.glows.count }) else { continue }
+            let geometries = samples.map { $0.glows[index] }
             let keyTimes: [NSNumber] = [0, 0.34, 0.68, 1]
             let timingFunctions = Array(
-                repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: positions.count - 1)
+                repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: geometries.count - 1)
 
             let startAnimation = CAKeyframeAnimation(keyPath: "startPoint")
-            startAnimation.values = positions.map(NSValue.init(point:))
+            startAnimation.values = geometries.map { NSValue(point: $0.center.cgPoint) }
             startAnimation.keyTimes = keyTimes
             startAnimation.timingFunctions = timingFunctions
 
-            let endOffset = CGPoint(x: index == 1 ? 0.70 : 0.58, y: 0.68)
             let endAnimation = CAKeyframeAnimation(keyPath: "endPoint")
-            endAnimation.values = positions.map { position in
-                NSValue(
-                    point: CGPoint(
-                        x: position.x + endOffset.x,
-                        y: position.y + endOffset.y
-                    ))
+            endAnimation.values = geometries.map {
+                NSValue(point: Self.ambientEndPoint(for: $0))
             }
             endAnimation.keyTimes = keyTimes
             endAnimation.timingFunctions = timingFunctions
 
             let group = CAAnimationGroup()
             group.animations = [startAnimation, endAnimation]
-            group.duration = [22.0, 27.0, 31.0][index]
+            group.duration = ProceduralSceneGeometry.loopDuration(for: definition)
             group.repeatCount = .infinity
-            group.autoreverses = true
+            group.isRemovedOnCompletion = false
             glow.add(group, forKey: "motionpaper.position")
         }
     }
@@ -364,11 +545,56 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         }
     }
 
-    private static let ambientPositions: [[CGPoint]] = [
-        [CGPoint(x: 0.10, y: 0.15), CGPoint(x: 0.56, y: 0.08), CGPoint(x: 0.80, y: 0.54), CGPoint(x: 0.12, y: 0.70)],
-        [CGPoint(x: 0.84, y: 0.16), CGPoint(x: 0.48, y: 0.58), CGPoint(x: 0.08, y: 0.40), CGPoint(x: 0.70, y: 0.18)],
-        [CGPoint(x: 0.24, y: 0.84), CGPoint(x: 0.76, y: 0.72), CGPoint(x: 0.52, y: 0.20), CGPoint(x: 0.20, y: 0.74)],
-    ]
+    private static func ambientEndPoint(for geometry: ProceduralGlowSample) -> CGPoint {
+        let radius = min(max(geometry.radiusFraction * 0.82, 0.28), 1.1)
+        return CGPoint(
+            x: geometry.center.x + radius,
+            y: geometry.center.y + radius
+        )
+    }
+}
+
+/// A conventional AppKit drawing surface for paused procedural frames. AppKit's
+/// `cacheDisplay` intentionally cannot read CAMetalLayer drawables (or arbitrary
+/// layer `contents`) reliably, but it does capture a subview's `draw(_:)`
+/// implementation. This also gives paused previews a durable first frame when
+/// no Metal drawable is available yet.
+private final class PausedSnapshotView: NSView {
+    var image: CGImage? {
+        didSet {
+            displayImage = image.map {
+                NSImage(
+                    cgImage: $0,
+                    size: NSSize(width: $0.width, height: $0.height)
+                )
+            }
+            needsDisplay = true
+        }
+    }
+
+    private var displayImage: NSImage?
+
+    override var isOpaque: Bool { displayImage != nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let displayImage else { return }
+        NSGraphicsContext.current?.imageInterpolation = .high
+        displayImage.draw(
+            in: bounds,
+            from: NSRect(origin: .zero, size: displayImage.size),
+            operation: .copy,
+            fraction: 1,
+            respectFlipped: true,
+            hints: nil
+        )
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+private extension NormalizedPoint {
+    var cgPoint: CGPoint { CGPoint(x: x, y: y) }
 }
 
 private extension ProceduralRGBA {

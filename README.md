@@ -15,9 +15,9 @@
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-5b5bd6"></a>
 </p>
 
-Motionpaper turns a built-in scene or local video into a silent, continuously looping desktop wallpaper. It is designed for the details that make a wallpaper utility disappear into the Mac: independent crops on every display, synchronized playback, click-through desktop windows, sensible power behavior, and no surprise appearance in Control Center's **Now Playing** panel.
+Motionpaper turns a built-in scene, custom gradient, or local video into a silent, continuously looping desktop wallpaper. It is designed for the details that make a wallpaper utility disappear into the Mac: independent framing on every display, synchronized playback, click-through desktop windows, sensible power behavior, and no surprise appearance in Control Center's **Now Playing** panel.
 
-By default, the configured macOS wallpaper stays untouched underneath Motionpaper. Quit the app and the ordinary desktop returns immediately. An explicitly enabled, Tahoe-only native Lock Screen experiment is the exception: it temporarily registers the selected video with the current user's private Aerial wallpaper store, with backups and guarded restoration.
+By default, the configured macOS wallpaper stays untouched underneath Motionpaper. Quit the app and the ordinary desktop returns immediately. An explicitly enabled, Tahoe-only native Lock Screen experiment is the exception: it temporarily registers a prepared copy of the selected item with the current user's private Aerial wallpaper store, with backups and guarded restoration.
 
 <p align="center">
   <img src="docs/images/motionpaper-library.png" width="960" alt="Motionpaper Library showing built-in live wallpapers and playback status">
@@ -26,19 +26,20 @@ By default, the configured macOS wallpaper stays untouched underneath Motionpape
 ## Highlights
 
 - **Native and efficient.** AVFoundation decoding—hardware-accelerated where the codec and Mac support it—and Core Image feed Metal-backed renderers; the same video shown on multiple displays shares one source pipeline.
+- **A real gradient studio.** Start blank or customize any built-in preset, then edit RGB/hex colors, field strength and spread, motion, tempo, and a repeatable motion seed with an exact live preview.
 - **Correct on every display.** Each screen gets its own aspect-fill, fit, and focal-point transform. Motionpaper never stretches one giant canvas across the display arrangement.
 - **Silent by design.** Audio tracks are not rendered, media controls are not registered, and wallpaper playback stays out of Now Playing.
 - **Made for macOS desktops.** Wallpaper windows remain below icons and normal apps, ignore input, follow Spaces, and adapt to display hot-plugging and layout changes.
 - **Local and private.** There are no accounts, uploads, ads, analytics, or telemetry. Desktop playback references videos where you keep them; both optional Lock Screen integrations disclose their local files and system effects before activation.
 - **Power aware.** Playback pauses for sleep and lock, supports reduced-motion preferences, and offers Automatic, Battery Saver, and Maximum profiles.
-- **Optional Lock Screen integrations.** A public-framework screen saver handles explicit saver starts; a separate, private Tahoe experiment can register a video with the native Aerial pipeline. Both are reversible and carry important platform limitations described below.
+- **Optional Lock Screen integrations.** A public-framework screen saver handles explicit saver starts; a separate, private Tahoe experiment can register a prepared video or gradient with the native Aerial pipeline. Both are reversible and carry important platform limitations described below.
 
 ## Requirements
 
 - macOS 14 Sonoma or later
 - Apple silicon recommended; release builds are Universal (`arm64` and `x86_64`)
 
-The three built-in scenes need no media file. Custom wallpapers require a locally stored video playable by AVFoundation.
+Built-in scenes and custom gradients need no media file. Video wallpapers require a locally stored movie playable by AVFoundation.
 
 Motionpaper is developed and performance-tested primarily on Apple silicon. Intel support is included, but older Intel GPUs may need the Battery Saver profile for high-resolution sources.
 
@@ -48,21 +49,21 @@ Motionpaper is developed and performance-tested primarily on Apple silicon. Inte
 2. With both downloads in the same directory, verify the archive before expanding it:
 
 ```sh
-shasum -a 256 -c Motionpaper-1.0.0-macOS-universal.zip.sha256
+shasum -a 256 -c Motionpaper-1.1.0-macOS-universal.zip.sha256
 ```
 
 3. Expand the ZIP and move `Motionpaper.app` to `/Applications`.
 4. Open Motionpaper and choose a video, or start with the built-in Aurora scene.
 
-Motionpaper is distributed directly through GitHub, not through the Mac App Store. The v1.0.0 community binary is ad-hoc signed and **not notarized** because no Apple Developer ID is available to this project yet. After attempting to open it once, use **System Settings → Privacy & Security → Open Anyway**, review the warning, authenticate, and confirm. Never disable Gatekeeper or run quarantine-removal commands; only approve a build downloaded from this repository's Releases page.
+Motionpaper is distributed directly through GitHub, not through the Mac App Store. The v1.1.0 community binary is ad-hoc signed and **not notarized** because no Apple Developer ID is available to this project yet. After attempting to open it once, use **System Settings → Privacy & Security → Open Anyway**, review the warning, authenticate, and confirm. Never disable Gatekeeper or run quarantine-removal commands; only approve a build downloaded from this repository's Releases page.
 
 ## Get started
 
 1. Launch Motionpaper. It appears in the menu bar and opens its welcome window on first run.
 2. In Welcome, choose **Choose a Video…** or **Use Aurora**.
-3. Later, add more videos by dropping them into the Library or choosing **Import Video**.
+3. Create a gradient from a blank canvas or one of the three presets, or add videos by dropping them into the Library or choosing **Import Video**.
 4. Choose **Set on All Displays**, or unlink displays and assign each one from the Displays view.
-5. Adjust Fill/Fit and the focal point for each screen if needed.
+5. Adjust Fill/Fit, focal point, and 100–180% scene zoom independently for each screen if needed.
 6. Use the menu-bar control to pause, resume, quickly switch wallpapers, or open settings.
 
 Motionpaper advertises MP4, MOV, and M4V files. H.264 and HEVC offer the broadest hardware-decoding support. Other formats may work when macOS reports them as playable. Audio-only, DRM-protected, corrupt, and unsupported files are rejected without replacing the wallpaper already in use.
@@ -71,7 +72,15 @@ Motionpaper advertises MP4, MOV, and M4V files. H.264 and HEVC offer the broades
 
 “Same wallpaper on every display” means one synchronized canonical frame with an independent crop for each display. A 16:10 MacBook panel, a 16:9 external monitor, and a portrait display each receive a complete frame fitted to their own bounds. Built-in scenes and videos follow the same rule. You can also unlink displays and assign a different wallpaper to each one.
 
-Display assignments survive rearrangement and reconnection. Newly seen displays inherit the all-display assignment; known displays recover their previous settings.
+Display assignments survive rearrangement and reconnection. Linking displays synchronizes wallpaper selection and playback while preserving each monitor's own crop, focal point, and zoom. Newly seen displays inherit the all-display framing; known displays recover their previous settings.
+
+### Custom gradients
+
+Choose **New Gradient** in the Library to start from a blank canvas, Aurora, Afterglow, or Moon Tide. Built-ins are immutable templates: **Customize Preset** creates a separate library item that can be edited, duplicated, renamed, or removed without changing the original.
+
+Each custom gradient stores its background, one to eight moving color fields, field strength and spread, overall field scale, motion amount, motion speed, and deterministic motion seed directly in Motionpaper's local settings. Six fields is the recommended practical maximum for battery-friendly multi-display use; fields seven and eight are available for more complex compositions. The editor keeps changes in a private draft until **Save** or **Save & Apply**, so moving a slider cannot repeatedly rebuild an active Lock Screen copy.
+
+The saved gradient speed is part of the wallpaper and therefore carries into generated screen-saver and native Lock Screen media. The separate Playback speed setting is a desktop-wide multiplier for temporarily speeding up or slowing down all live wallpaper playback.
 
 ### Playback and power
 
@@ -95,13 +104,13 @@ macOS 26 also has acknowledged legacy screen-saver host bugs involving secondary
 
 Installation is optional, per-user, reversible, and requires no administrator access. Read [screen-saver behavior and test instructions](docs/LOCK_SCREEN.md) before enabling it.
 
-Because the system screen-saver host cannot reuse the app's live file access, enabling a video for Lock Screen stages a local compatibility file at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov`. Motionpaper first attempts a space-efficient hard link and otherwise copies the file; the saver builds a video-only playback composition and never decodes its audio. The staged file is never uploaded and is removed when you uninstall the feature.
+Because the system screen-saver host cannot reuse the app's live state or file access, Motionpaper stages a local compatibility movie at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov`. Videos use a space-efficient hard link when possible and otherwise a local copy; procedural wallpapers are rendered into an exact silent loop. When both Lock Screen integrations need the same procedural pixels, they share one validated render through a marker-owned process-local directory in macOS's temporary-file area rather than running two encoders. That transient derivative is normally removed at process teardown; after interruption, a later Motionpaper launch removes it only when its recorded process no longer exists and its ownership marker is intact. The saver builds a video-only playback composition and never decodes audio. The staged file is fingerprinted, reused while current, never uploaded, and removed when you uninstall the feature.
 
 ### Native Tahoe integration
 
 Tahoe's immediate-lock path may show the system wallpaper without starting the selected screen saver. Motionpaper therefore includes a separate, opt-in experiment that renders or transcodes the current Motionpaper item into a compatible silent video, registers it in the current user's private Aerial manifest, and selects it through the per-user wallpaper store. Apple remains responsible for drawing the wallpaper and authentication surface.
 
-This feature is **PRIVATE AND EXPERIMENTAL on macOS 26.5.1 (build 25F80)**. Repeated Control–Command–Q, Power/Touch ID, lid close/wake, and long-loop playback are verified on one 2023 14-inch M3 Pro MacBook Pro; multi-display Lock Screen behavior remains unverified. Activation is allowlisted only on that exact audited build, and restore remains available after an update. It changes the actual macOS desktop wallpaper and selected screen saver for all displays and Spaces. During activation or restore, an independent watchdog briefly pauses the current user's `WallpaperAgent` and Aerial extension, terminates only those frozen process identities, and makes a non-forcing launchd start request—even if Motionpaper exits midway—so stale state cannot be flushed over the transaction. Motionpaper reports success only after a different trusted agent and the expected committed state independently verify. After activation, Motionpaper leaves lock and unlock lifecycle management to macOS; it does not intercept lock input or restart wallpaper processes at lock time. While the native selection remains active, changing Motionpaper's all-display item automatically prepares and installs a new copy unless macOS now contains a newer choice. Imported videos and all three built-in procedural scenes are supported.
+This feature is **PRIVATE AND EXPERIMENTAL on macOS 26.5.1 (build 25F80)**. Repeated Control–Command–Q, Power/Touch ID, lid close/wake, and long-loop playback are verified on one 2023 14-inch M3 Pro MacBook Pro; multi-display Lock Screen behavior remains unverified. Activation is allowlisted only on that exact audited build, and restore remains available after an update. It changes the actual macOS desktop wallpaper and selected screen saver for all displays and Spaces. During activation or restore, an independent watchdog briefly pauses the current user's `WallpaperAgent` and Aerial extension, terminates only those frozen process identities, and makes a non-forcing launchd start request—even if Motionpaper exits midway—so stale state cannot be flushed over the transaction. Motionpaper reports success only after a different trusted agent and the expected committed state independently verify. After activation, Motionpaper leaves lock and unlock lifecycle management to macOS; it does not intercept lock input or restart wallpaper processes at lock time. While the native selection remains active, changing Motionpaper's all-display item automatically prepares and installs a new copy unless macOS now contains a newer choice. Imported videos, all three built-in procedural scenes, and saved custom gradients are supported.
 
 The integration changes only per-user files beneath `~/Library/Application Support/com.apple.wallpaper` and keeps its backups and ownership receipt beneath `~/Library/Application Support/Motionpaper/Native Lock Screen`. It requires no administrator access, SIP change, system-file replacement, input interception, or authentication modification. Disable it from Motionpaper before deleting the app. Read [Native Lock Screen Integration](docs/NATIVE_LOCK_SCREEN.md) for every changed path, backup and recovery behavior, limitations, and research sources before opting in.
 

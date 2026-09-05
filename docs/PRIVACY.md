@@ -8,7 +8,7 @@ Motionpaper is a local desktop utility. It does not require an account and does 
 - Motionpaper does not contain ads, analytics, telemetry, or tracking.
 - Wallpaper playback does not use the microphone, camera, Accessibility, or Screen Recording permissions.
 - Motionpaper does not render audio and does not register with Now Playing.
-- The optional screen-saver companion is installed only after an explicit click and only for the current user; its disclosed video compatibility copy never leaves the Mac.
+- The optional screen-saver companion is installed only after an explicit click and only for the current user; its disclosed compatibility movie never leaves the Mac.
 - The separate native Tahoe Lock Screen experiment is also opt-in. It changes only the current user's private wallpaper files, keeps local backups and an ownership receipt while active, and requires no administrator or input-monitoring permission.
 
 ## Data Motionpaper uses locally
@@ -17,10 +17,13 @@ To restore your setup, Motionpaper stores `~/Library/Application Support/Motionp
 
 - References to videos you selected
 - User-visible wallpaper titles and media metadata such as duration, dimensions, frame rate, and codec; poster frames are cached only in memory while the app runs
-- Per-display wallpaper assignment, Fill/Fit mode, and focal point
+- Saved custom-gradient colors, fields, motion settings, and deterministic seed
+- Per-display wallpaper assignment, Fill/Fit mode, focal point, background color, and scene zoom
 - Playback, power, Reduce Motion override, and launch-at-login preferences
 
-Desktop playback references source videos in place. If you explicitly enable a video for the Lock Screen companion, Motionpaper stages a compatibility file at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov` because the system screen-saver host cannot reuse the app's live file access. A small local `current.json` record identifies the source used for that staging operation. Motionpaper prefers a space-efficient hard link and falls back to a full copy across volumes. The saver selects only the video track during playback, so audio is never decoded. The staged file and record remain local and are removed with the companion's local data.
+Desktop playback references source videos in place. If you install the Lock Screen companion, Motionpaper stages the selected all-displays item at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov` because the system screen-saver host cannot reuse the app's live renderer or file access. A small local `current.json` record identifies the content used for that operation. For video, Motionpaper prefers a space-efficient hard link and falls back to a full copy across volumes; for a built-in or saved custom gradient, it locally renders the canonical scene into a silent compatibility movie. The saver selects only the video track during playback, so audio is never decoded. The staged file and record remain local and are removed with the companion's local data.
+
+If the screen-saver companion and native Lock Screen request the same procedural wallpaper during one app run, Motionpaper keeps only the most recent validated derivative in an ownership-marked, mode-0700 directory beneath the current user's macOS temporary directory. This avoids rendering the same loop twice. Consumers receive a hard link when possible or a private copy otherwise. The cache object attempts removal when it is torn down, but process termination is not treated as a cleanup guarantee: a later Motionpaper process reclaims only an exactly marked cache whose recorded process no longer exists, and macOS may also purge temporary data. The cache never contains an imported source video.
 
 If you separately enable the native Tahoe Lock Screen experiment, Motionpaper uses these additional local paths:
 
@@ -33,7 +36,7 @@ If you separately enable the native Tahoe Lock Screen experiment, Motionpaper us
 ~/Library/Application Support/com.apple.wallpaper/Store/Index.plist
 ```
 
-`Prepared` contains a silent compatibility movie and PNG preview transcoded from an imported video or rendered from a built-in Motionpaper scene. The Apple Aerial directories receive an installed copy and a manifest entry containing the wallpaper's display title. `Backups` holds the pre-integration Aerial manifest and wallpaper store plus an ownership receipt containing generated identifiers, filenames, and SHA-256 hashes. The backup files can include wallpaper choices and local file URLs already present in those system-owned stores, so treat them as private local configuration. They are not uploaded.
+`Prepared` contains a silent compatibility movie and PNG preview transcoded from an imported video or rendered from a built-in scene or saved custom gradient. The Apple Aerial directories receive an installed copy and a manifest entry containing the wallpaper's display title. `Backups` holds the pre-integration Aerial manifest and wallpaper store plus an ownership receipt containing generated identifiers, filenames, and SHA-256 hashes. The backup files can include wallpaper choices and local file URLs already present in those system-owned stores, so treat them as private local configuration. They are not uploaded.
 
 `Backups` also contains a small `.lifecycle.lock` file and may temporarily contain ownership-marked `.transaction*` rollback workspaces during activation, update, restore, or interrupted-operation recovery.
 
@@ -80,7 +83,7 @@ If you enable Launch at Login, Motionpaper registers itself with Apple's `SMAppS
 
 ### Screen-saver companion
 
-The optional companion is copied to `~/Library/Screen Savers/Motionpaper.saver` only after you choose Install. For video playback it reads the staged compatibility file described above through a video-only composition; it has no audio or upload path. See [LOCK_SCREEN.md](LOCK_SCREEN.md) for its behavior and limitations.
+The optional companion is copied to `~/Library/Screen Savers/Motionpaper.saver` only after you choose Install. It reads the staged compatibility movie described above through a video-only composition; it has no audio or upload path. See [LOCK_SCREEN.md](LOCK_SCREEN.md) for its behavior and limitations.
 
 ### Native Tahoe Lock Screen integration
 
@@ -110,7 +113,7 @@ Security-sensitive reports must use the private process in [SECURITY.md](../SECU
 
 ## Removing Motionpaper
 
-Quit Motionpaper, disable Launch at Login, disable the native Lock Screen experiment if it was enabled, uninstall the screen-saver companion if it was installed, and then move `Motionpaper.app` to the Trash. Disable the native integration before deleting application data: its backups and ownership receipt are needed to restore the previous wallpaper safely and remove only Motionpaper-owned Aerial files. To erase the remaining library and preference record afterward, delete `~/Library/Application Support/Motionpaper`. Motionpaper has no one-click “erase all data” control in v1.0.0.
+Quit Motionpaper, disable Launch at Login, disable the native Lock Screen experiment if it was enabled, uninstall the screen-saver companion if it was installed, and then move `Motionpaper.app` to the Trash. Disable the native integration before deleting application data: its backups and ownership receipt are needed to restore the previous wallpaper safely and remove only Motionpaper-owned Aerial files. To erase the remaining library and preference record afterward, delete `~/Library/Application Support/Motionpaper`. Motionpaper has no one-click “erase all data” control in v1.1.0.
 
 Removing Motionpaper never removes the source videos it referenced. Normal desktop playback never changes the underlying macOS wallpaper; the explicitly enabled native experiment does, and its disable action conditionally restores the prior selection. If you already chose another wallpaper after activation, that newer choice is preserved.
 

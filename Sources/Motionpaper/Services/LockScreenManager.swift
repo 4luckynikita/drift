@@ -129,6 +129,13 @@ final class LockScreenManager: ObservableObject {
         DiagnosticsLog.shared.record("info", "Moved the per-user lock-screen companion to Trash")
     }
 
+    /// Invalidates the manager-side transaction immediately. The caller still
+    /// cancels its owning Task so VideoToolbox/Core Image work receives
+    /// cooperative cancellation as well.
+    func cancelSynchronization() {
+        synchronizationGeneration &+= 1
+    }
+
     /// Returns false when a newer synchronization or uninstall superseded this
     /// request. Superseded work is intentionally silent to avoid stale UI.
     func synchronize(item: WallpaperItem?) async throws -> Bool {
@@ -341,9 +348,56 @@ final class LockScreenManager: ObservableObject {
             sourcePath: source.standardizedFileURL.path,
             resourceIdentifier: identifier,
             fileSize: Int64(values.fileSize ?? 0),
-            modificationDate: values.contentModificationDate
+            modificationDate: values.contentModificationDate,
+            proceduralFingerprint: nil
         )
     }
+
+    nonisolated fileprivate static func proceduralCompatibilityFingerprint(
+        for item: WallpaperItem
+    ) throws -> String {
+        guard let definition = item.source.proceduralDefinition else {
+            throw AerialMediaPreparationError.renderingFailed(
+                "the compatibility wallpaper is not procedural"
+            )
+        }
+        let payload = ProceduralCompatibilityFingerprintPayload(
+            mediaPreparationRevision: legacyProceduralMediaPreparationRevision,
+            definition: ProceduralPixelContract(definition)
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(payload)
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated fileprivate static func proceduralCompatibilityIsCurrent(
+        fingerprint: String,
+        destination: URL,
+        manifest: URL
+    ) -> Bool {
+        guard let data = try? Data(contentsOf: manifest),
+            let stored = try? JSONDecoder().decode(CompatibilityManifest.self, from: data),
+            stored.proceduralFingerprint == fingerprint,
+            let values = try? destination.resourceValues(forKeys: [
+                .isRegularFileKey, .isReadableKey, .fileSizeKey,
+            ]),
+            values.isRegularFile == true,
+            values.isReadable != false,
+            let size = values.fileSize,
+            size > 0,
+            Int64(size) == stored.fileSize
+        else { return false }
+        return true
+    }
+
+    nonisolated fileprivate static let legacyProceduralMediaPreparationRevision = 1
+    nonisolated fileprivate static let proceduralWorkingDirectoryPrefix = ".procedural-"
+    nonisolated private static let proceduralWorkingDirectoryMarker =
+        ".motionpaper-procedural-work-v1"
+    nonisolated private static let proceduralWorkingDirectoryMarkerContents = Data(
+        "io.github.fourluckynikita.motionpaper.procedural-work-v1".utf8
+    )
 
     nonisolated private static func validateSafeFile(at url: URL) throws {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
@@ -370,9 +424,59 @@ final class LockScreenManager: ObservableObject {
             let contents = try? fileManager.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: nil, options: [])
         else { return }
-        for url in contents where url.lastPathComponent.hasPrefix(".current-") && url.pathExtension == "mov" {
-            try? removeSafeFileIfPresent(at: url)
+        for url in contents {
+            if url.lastPathComponent.hasPrefix(".current-") && url.pathExtension == "mov" {
+                try? removeSafeFileIfPresent(at: url)
+            } else if url.lastPathComponent.hasPrefix(proceduralWorkingDirectoryPrefix) {
+                removeOwnedProceduralWorkingDirectoryIfPresent(at: url)
+            }
         }
+    }
+
+    nonisolated fileprivate static func prepareProceduralWorkingDirectory(at url: URL) throws {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try fileManager.createDirectory(at: url, withIntermediateDirectories: false)
+        let values = try url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else {
+            throw ManagerError.unsafeCompatibilityPath
+        }
+        let marker = url.appendingPathComponent(proceduralWorkingDirectoryMarker)
+        try proceduralWorkingDirectoryMarkerContents.write(
+            to: marker,
+            options: [.atomic, .completeFileProtectionUnlessOpen]
+        )
+    }
+
+    /// Recursively removes only a random work directory carrying Motionpaper's
+    /// exact ownership marker. A matching filename alone is never destructive
+    /// authority, and symlinked directories/markers are rejected.
+    nonisolated fileprivate static func removeOwnedProceduralWorkingDirectoryIfPresent(
+        at url: URL
+    ) {
+        let fileManager = FileManager.default
+        guard
+            let directoryValues = try? url.resourceValues(forKeys: [
+                .isDirectoryKey, .isSymbolicLinkKey,
+            ]),
+            directoryValues.isDirectory == true,
+            directoryValues.isSymbolicLink != true
+        else { return }
+
+        let marker = url.appendingPathComponent(proceduralWorkingDirectoryMarker)
+        guard
+            let markerValues = try? marker.resourceValues(forKeys: [
+                .isRegularFileKey, .isSymbolicLinkKey,
+            ]),
+            markerValues.isRegularFile == true,
+            markerValues.isSymbolicLink != true,
+            let contents = try? Data(contentsOf: marker),
+            contents == proceduralWorkingDirectoryMarkerContents
+        else { return }
+        try? fileManager.removeItem(at: url)
     }
 
     private func isOurCompanion(at url: URL) -> Bool {
@@ -415,6 +519,12 @@ fileprivate struct CompatibilityManifest: Codable, Equatable, Sendable {
     let resourceIdentifier: String?
     let fileSize: Int64
     let modificationDate: Date?
+    let proceduralFingerprint: String?
+}
+
+private struct ProceduralCompatibilityFingerprintPayload: Encodable {
+    let mediaPreparationRevision: Int
+    let definition: ProceduralPixelContract
 }
 
 /// Serializes potentially large cross-volume copies so rapid wallpaper changes
@@ -426,8 +536,65 @@ private actor CompatibilityStager {
         directory: URL,
         destination: URL,
         manifest: URL
-    ) throws -> LockScreenManager.CompatibilityCandidate {
-        try LockScreenManager.prepareCompatibilityCandidate(
-            item: item, directory: directory, destination: destination, manifest: manifest)
+    ) async throws -> LockScreenManager.CompatibilityCandidate {
+        guard let item, item.source.proceduralDefinition != nil else {
+            return try LockScreenManager.prepareCompatibilityCandidate(
+                item: item,
+                directory: directory,
+                destination: destination,
+                manifest: manifest
+            )
+        }
+
+        let fingerprint = try LockScreenManager.proceduralCompatibilityFingerprint(for: item)
+        if LockScreenManager.proceduralCompatibilityIsCurrent(
+            fingerprint: fingerprint,
+            destination: destination,
+            manifest: manifest
+        ) {
+            return .unchanged
+        }
+
+        let fileManager = FileManager.default
+        let token = UUID().uuidString
+        let workingDirectory = directory.appendingPathComponent(
+            "\(LockScreenManager.proceduralWorkingDirectoryPrefix)\(token)",
+            isDirectory: true
+        )
+        let staged = directory.appendingPathComponent(".current-\(token).mov")
+        try LockScreenManager.prepareProceduralWorkingDirectory(at: workingDirectory)
+        defer {
+            LockScreenManager.removeOwnedProceduralWorkingDirectoryIfPresent(
+                at: workingDirectory
+            )
+        }
+        do {
+            let prepared = try await AerialMediaPreparer.prepare(
+                item: item,
+                in: workingDirectory
+            )
+            try Task.checkCancellation()
+            try fileManager.moveItem(at: prepared.videoURL, to: staged)
+            let values = try staged.resourceValues(forKeys: [.fileSizeKey])
+            let size = Int64(values.fileSize ?? 0)
+            guard size > 0 else {
+                throw AerialMediaPreparationError.renderingFailed(
+                    "the rendered screen-saver movie is empty"
+                )
+            }
+            return .staged(
+                staged,
+                CompatibilityManifest(
+                    sourcePath: "motionpaper-procedural:\(item.id.uuidString.lowercased())",
+                    resourceIdentifier: nil,
+                    fileSize: size,
+                    modificationDate: nil,
+                    proceduralFingerprint: fingerprint
+                )
+            )
+        } catch {
+            try? fileManager.removeItem(at: staged)
+            throw error
+        }
     }
 }

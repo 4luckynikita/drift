@@ -6,8 +6,8 @@ This document covers Motionpaper's public-framework screen-saver companion. Moti
 
 | Integration | What macOS starts | Content | Per-user system data changed |
 | --- | --- | --- | --- |
-| Screen-saver companion | `ScreenSaverEngine` and `Motionpaper.saver` | Video or procedural fallback | `~/Library/Screen Savers/Motionpaper.saver` |
-| Native Tahoe experiment | `WallpaperAgent` and Apple's Aerial extension | Prepared video only | Aerial manifest, media, preview, and wallpaper-store selection |
+| Screen-saver companion | `ScreenSaverEngine` and `Motionpaper.saver` | Staged video or exact rendered gradient; built-in fallback | `~/Library/Screen Savers/Motionpaper.saver` |
+| Native Tahoe experiment | `WallpaperAgent` and Apple's Aerial extension | Prepared silent movie from a video or gradient | Aerial manifest, media, preview, and wallpaper-store selection |
 
 The native integration is hardware-validated for repeated direct lock, Power/Touch ID, lid close/wake, and long-loop playback on one M3 Pro MacBook Pro running macOS 26.5.1 build 25F80, the only build currently allowlisted for activation. Its multi-display Lock Screen behavior remains unverified. For the companion, preview and the explicit start action are verified, while direct lock is confirmed to bypass it on the target Mac.
 
@@ -37,7 +37,7 @@ The intended path is:
 2. The user chooses **Start Selected Screen Saver** in Motionpaper.
 3. Motionpaper validates its companion and asks Apple's `/System/Library/CoreServices/ScreenSaverEngine.app` to start the currently selected screen saver.
 4. macOS applies the user's **Require password after screen saver begins** setting. It is set to **Immediately** on the test Mac; Motionpaper neither reads nor changes that security policy.
-5. Motionpaper.saver renders the staged all-displays video silently with aspect fill. If the all-displays choice is one of Motionpaper's procedural scenes—or no staged video is usable—the saver shows its own built-in animated fallback.
+5. Motionpaper.saver renders the staged all-displays movie silently with aspect fill. For a built-in or saved custom gradient, Motionpaper prepares that movie from the same canonical scene graph used on the desktop. If no staged movie is usable, the saver shows its internal animated fallback.
 6. macOS may place, blur, replace, or otherwise compose its authentication UI above that animation.
 
 The screen saver is a separate macOS-hosted process. The main Motionpaper app does not need to remain visually open, and it never draws over password fields or authentication controls.
@@ -50,7 +50,7 @@ Motionpaper cannot animate:
 - The cold-boot login screen
 - A logged-out user-selection or login screen
 - Authentication surfaces where macOS chooses a static image
-- The selected video if its staged compatibility file is unavailable when the screen saver starts
+- The selected item if its staged compatibility movie is unavailable when the screen saver starts
 
 Lid-wake behavior is **UNTESTED on macOS 26.5.1**. A Mac opened from sleep may show a system-owned still image even when manual lock uses Motionpaper.saver successfully. That is not evidence that the desktop renderer is broken.
 
@@ -62,7 +62,7 @@ For a local video, the separate native experiment is designed for the case where
 
 ## System changes and safety
 
-Installing the companion makes scoped, per-user filesystem changes. It creates or replaces Motionpaper's own bundle at `~/Library/Screen Savers/Motionpaper.saver`. Motionpaper requires its bundled ownership marker and expected metadata, and refuses to update or remove bundles that do not match. The app may also stage the current all-displays video in its Application Support directory. Deliberate same-user tampering is outside this ownership boundary.
+Installing the companion makes scoped, per-user filesystem changes. It creates or replaces Motionpaper's own bundle at `~/Library/Screen Savers/Motionpaper.saver`. Motionpaper requires its bundled ownership marker and expected metadata, and refuses to update or remove bundles that do not match. The app may also stage the current all-displays item as a compatibility movie in its Application Support directory. Deliberate same-user tampering is outside this ownership boundary.
 
 It does **not**:
 
@@ -83,19 +83,19 @@ If the same destination already contains an unrecognized bundle, stop rather tha
 
 ## Media and privacy
 
-The system screen-saver host cannot reuse Motionpaper's live access to a video elsewhere on disk. When a video is enabled for Lock Screen, Motionpaper stages a local compatibility file at:
+The system screen-saver host cannot reuse Motionpaper's live renderer or its access to a video elsewhere on disk. When the companion is installed, Motionpaper stages the selected all-displays item as a local compatibility file at:
 
 ```text
 ~/Library/Application Support/Motionpaper/Lock Screen/current.mov
 ```
 
-Motionpaper first attempts a space-efficient hard link and falls back to a full copy when the source is on another volume. Large copies run serially in the background, and rapid changes commit only the newest result. The saver constructs a composition from only its video track, so source audio is never decoded. It does not upload media, fetch remote pages, output audio, publish Now Playing metadata, or receive input. Uninstalling the companion removes the staged file without touching the original.
+For imported videos, Motionpaper first attempts a space-efficient hard link and falls back to a full copy when the source is on another volume. For built-in and saved custom gradients, it locally renders one exact, seamless loop from the canonical scene graph into a silent movie; saved gradient speed controls that loop's duration. Copying and rendering run serially in the background, rapid changes commit only the newest result, and an unchanged rendered definition reuses its validated staged movie. The saver constructs a composition from only the staged video track, so source audio is never decoded. It does not upload media, fetch remote pages, output audio, publish Now Playing metadata, or receive input. Uninstalling the companion removes the staged file without touching an original video or the saved gradient.
 
-A small `current.json` sidecar records the local source path, file identity, size, and modification date so Motionpaper can avoid unnecessary multi-gigabyte copies without mistaking a different same-sized video for the current one. It never leaves the Mac and is removed on uninstall.
+A small `current.json` sidecar records either the local video's path, file identity, size, and modification date or a one-way fingerprint of the procedural definition and renderer revision. This lets Motionpaper avoid unnecessary multi-gigabyte copies and repeated encodes without mistaking different content for the current item. It never leaves the Mac and is removed on uninstall.
 
-Files on removable volumes or cloud-provider placeholders must be locally available while Motionpaper prepares the compatibility file. Once staging completes, the original path is not needed at lock time. A full copy is independent; a hard link shares the same underlying file data, so an in-place edit is reflected in both links. If no valid staged file is present, the saver uses its built-in fallback rather than repeatedly prompting, displaying black, or blocking the lock screen.
+Video files on removable volumes or cloud-provider placeholders must be locally available while Motionpaper prepares the compatibility file. Once staging completes, the original path is not needed at lock time. A full copy is independent; a hard link shares the same underlying file data, so an in-place edit is reflected in both links. If no valid staged file is present, the saver uses its built-in fallback rather than repeatedly prompting, displaying black, or blocking the lock screen.
 
-The v1.0.0 community release is ad-hoc signed and not notarized. macOS may require separate approval for the copied plug-in under **System Settings → Privacy & Security**. Do not disable Gatekeeper, remove quarantine recursively, or weaken system security to load it.
+The v1.1.0 community release is ad-hoc signed and not notarized. macOS may require separate approval for the copied plug-in under **System Settings → Privacy & Security**. Do not disable Gatekeeper, remove quarantine recursively, or weaken system security to load it.
 
 ## Manual test procedure
 
@@ -122,7 +122,7 @@ Include the Mac model, exact macOS build, display layout, manual-lock result, an
 - Quit and reopen System Settings.
 - Uninstall and reinstall from the same version of Motionpaper.
 - If macOS reports the module as incompatible, uninstall it and include the exact error in a bug report.
-- For the ad-hoc-signed v1.0.0 binary, attempt the preview once, then check **System Settings → Privacy & Security** for an explicit approval option. Never disable Gatekeeper globally.
+- For the ad-hoc-signed v1.1.0 binary, attempt the preview once, then check **System Settings → Privacy & Security** for an explicit approval option. Never disable Gatekeeper globally.
 
 ### Preview is duplicated, a secondary display is black, or old instances linger
 
@@ -132,7 +132,7 @@ These are reported macOS 26 legacy-saver host failures, not supported behavior. 
 
 Use Motionpaper's **Start Selected Screen Saver** action and test Control–Command–Q separately. The latter may continue to show Tahoe's current system wallpaper. The explicit action starts the selected saver, while macOS decides whether and when to require authentication from the user's Lock Screen settings. Report the exact macOS version and which path you tested.
 
-For a local video, you may separately review the [native Tahoe Lock Screen experiment](NATIVE_LOCK_SCREEN.md). It targets the native wallpaper path and is physically validated on one M3 Pro MacBook Pro, while remaining private, experimental, build-gated, and unverified on multi-display Lock Screens. Do not disable SIP, change protected system files, intercept the power button, or install login-window or authentication modifications to work around either path.
+For a local video or Motionpaper gradient, you may separately review the [native Tahoe Lock Screen experiment](NATIVE_LOCK_SCREEN.md). It targets the native wallpaper path and is physically validated on one M3 Pro MacBook Pro, while remaining private, experimental, build-gated, and unverified on multi-display Lock Screens. Do not disable SIP, change protected system files, intercept the power button, or install login-window or authentication modifications to work around either path.
 
 ### The saver uses the fallback
 

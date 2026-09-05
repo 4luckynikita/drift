@@ -19,9 +19,21 @@ enum DiagnosticsExporter {
             "- \($0.name): \(Int($0.pixelSize.width))×\(Int($0.pixelSize.height)) @ up to \($0.maximumFramesPerSecond) Hz"
         }.joined(separator: "\n")
         let mediaLines = state.importedWallpapers.map { item in
-            guard let metadata = item.metadata else { return "- Imported video: metadata unavailable" }
-            return
-                "- Imported video: \(metadata.width)×\(metadata.height), \(String(format: "%.2f", metadata.nominalFrameRate)) fps, \(metadata.codec), \(String(format: "%.1f", metadata.duration)) s"
+            switch item.source {
+            case .video:
+                guard let metadata = item.metadata else {
+                    return "- Imported video: metadata unavailable"
+                }
+                return
+                    "- Imported video: \(metadata.width)×\(metadata.height), \(String(format: "%.2f", metadata.nominalFrameRate)) fps, \(metadata.codec), \(String(format: "%.1f", metadata.duration)) s"
+            case .customGradient(let proposedDefinition):
+                let definition = proposedDefinition.repaired()
+                let fieldLabel = definition.fields.count == 1 ? "field" : "fields"
+                return
+                    "- Custom gradient: \(definition.fields.count) \(fieldLabel), \(String(format: "%.2f", definition.motionSpeed))× tempo, \(String(format: "%.2f", definition.motionAmount)) motion, \(String(format: "%.2f", definition.fieldScale))× field scale"
+            case .procedural(let scene):
+                return "- Built-in gradient: \(scene.name)"
+            }
         }.joined(separator: "\n")
         let eventLines = DiagnosticsLog.shared.events.suffix(100).map {
             "- \(ISO8601DateFormatter().string(from: $0.date)) [\($0.level)] \($0.message)"

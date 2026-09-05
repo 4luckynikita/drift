@@ -247,9 +247,10 @@ final class WallpaperCoordinator {
         {
             return existing
         }
+        if let definition = item.source.proceduralDefinition {
+            return .procedural(definition.repaired())
+        }
         switch item.source {
-        case .procedural(let scene):
-            return .procedural(scene)
         case .video(let reference):
             let resolved = BookmarkAccess.resolve(reference)
             guard FileManager.default.fileExists(atPath: resolved.url.path) else {
@@ -264,6 +265,11 @@ final class WallpaperCoordinator {
                 }
             }
             return .video(video)
+        case .procedural, .customGradient:
+            // Handled through `proceduralDefinition` above. Keeping this branch
+            // explicit makes future source cases fail safely instead of being
+            // mistaken for video.
+            preconditionFailure("A procedural wallpaper did not provide a definition")
         }
     }
 
@@ -271,27 +277,33 @@ final class WallpaperCoordinator {
         let assignments = assignmentsForConnectedDisplays(state: currentState)
         for (identity, window) in windows {
             let assignment = assignments[identity] ?? currentState.globalAssignment
-            if let source = sources[assignment.wallpaperID] {
-                if window.renderedWallpaperID != assignment.wallpaperID
-                    || !window.renderer.renderSource.isIdentical(to: source)
-                {
-                    window.renderer.renderSource = source
+            window.renderer.performConfigurationUpdates {
+                if let source = sources[assignment.wallpaperID] {
+                    if window.renderedWallpaperID != assignment.wallpaperID
+                        || !window.renderer.renderSource.isIdentical(to: source)
+                    {
+                        window.renderer.renderSource = source
+                    }
+                    window.renderedWallpaperID = assignment.wallpaperID
                 }
-                window.renderedWallpaperID = assignment.wallpaperID
+                window.renderer.scaleMode = assignment.scaleMode
+                window.renderer.focalPoint = assignment.focalPoint
+                window.renderer.zoom = assignment.zoom
+                window.renderer.fitBackgroundHex = assignment.fitBackgroundHex
             }
-            window.renderer.scaleMode = assignment.scaleMode
-            window.renderer.focalPoint = assignment.focalPoint
-            window.renderer.fitBackgroundHex = assignment.fitBackgroundHex
         }
     }
 
     private func assignmentsForConnectedDisplays(state: PersistedState) -> [String: DisplayAssignment] {
         Dictionary(
             uniqueKeysWithValues: displaySnapshots.map { display in
-                let assignment =
-                    state.preferences.linkDisplays
-                    ? state.globalAssignment
-                    : state.displayAssignments[display.id] ?? state.globalAssignment
+                var assignment = state.displayAssignments[display.id] ?? state.globalAssignment
+                if state.preferences.linkDisplays {
+                    // Linking means one wallpaper selection. Framing remains a
+                    // property of each physical display so portrait/ultrawide
+                    // crops can still be tuned independently.
+                    assignment.wallpaperID = state.globalAssignment.wallpaperID
+                }
                 return (display.id, assignment)
             })
     }
@@ -527,9 +539,12 @@ private extension ActiveRenderSource {
     }
 
     func matches(_ item: WallpaperItem) -> Bool {
+        if case .procedural(let current) = self,
+            let requested = item.source.proceduralDefinition
+        {
+            return current == requested.repaired()
+        }
         switch (self, item.source) {
-        case (.procedural(let current), .procedural(let requested)):
-            return current == requested
         case (.video(let current), .video(let reference)):
             return current.url.standardizedFileURL
                 == BookmarkAccess.resolve(reference).url.standardizedFileURL

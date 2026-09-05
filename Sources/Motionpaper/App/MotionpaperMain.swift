@@ -1,6 +1,8 @@
 import AppKit
 import Metal
 import MotionpaperCore
+import QuartzCore
+import ScreenCaptureKit
 import SwiftUI
 
 @main
@@ -120,28 +122,114 @@ private enum SelfTest {
                 fputs("Motionpaper native Aerial self-test failed: Aurora is unavailable.\n", stderr)
                 return 1
             }
-            let prepared = try await AerialMediaPreparer.prepare(
-                item: aurora,
-                in: directoryURL.standardizedFileURL,
-                configuration: .validation()
-            )
-            let report = try await AerialMediaValidator.validate(
-                videoURL: prepared.videoURL,
-                previewURL: prepared.previewURL,
-                maximumLongEdge: 320
-            )
-            print("Motionpaper native Aerial self-test passed.")
-            print("movie=\(prepared.videoURL.path)")
-            print("preview=\(prepared.previewURL.path)")
-            print(
-                "video=\(report.pixelWidth)x\(report.pixelHeight) "
-                    + "duration=\(String(format: "%.3f", report.duration))s "
-                    + "fps=\(String(format: "%.3f", report.nominalFrameRate)) "
-                    + "samples=\(report.videoSampleCount) "
-                    + "max-keyframe-interval=\(String(format: "%.3f", report.maximumKeyFrameInterval))s "
-                    + "temporal-levels=0...\(report.maximumTemporalLevel) "
-                    + "sub-layer-access=\(report.hasTemporalSubLayerAccess)"
-            )
+
+            var slowDefinition = ProceduralScene.aurora.definition
+            slowDefinition.fields = [slowDefinition.fields[0]]
+            slowDefinition.motionSpeed = 0.25
+            slowDefinition.motionSeed = 17
+
+            var fastDefinition = ProceduralScene.tide.definition
+            var fastFields: [ProceduralGradientField] = []
+            for index in 0..<8 {
+                let red = Double(index) / 8
+                let green = 0.25 + Double(index % 3) * 0.2
+                let blue = 1 - Double(index) / 10
+                let strength = 0.48 + Double(index % 4) * 0.12
+                let spread = 0.7 + Double(index % 4) * 0.25
+                fastFields.append(
+                    ProceduralGradientField(
+                        color: ProceduralRGBA(
+                            red: red,
+                            green: green,
+                            blue: blue,
+                            alpha: 1
+                        ),
+                        strength: strength,
+                        spread: spread
+                    )
+                )
+            }
+            fastDefinition.fields = fastFields
+            fastDefinition.motionSpeed = 3
+            fastDefinition.motionSeed = 0xC0FFEE
+
+            var equivalentAurora = ProceduralScene.aurora.definition
+            equivalentAurora.fields = equivalentAurora.fields.map { field in
+                var field = field
+                field.id = UUID()
+                return field
+            }
+
+            let cases: [(String, WallpaperItem, AerialMediaPreparationConfiguration, Bool)] = [
+                ("built-in", aurora, .validation(duration: 0.5), true),
+                // Same pixels/configuration under a different item identity must
+                // consume the validated process-local derivative, not encode a
+                // second movie for the compatibility companion.
+                (
+                    "built-in-reuse",
+                    WallpaperItem(
+                        title: "Renamed Aurora",
+                        source: .customGradient(equivalentAurora)
+                    ),
+                    .validation(duration: 0.5),
+                    false
+                ),
+                (
+                    "custom-slow-1-field",
+                    WallpaperItem(title: "Slow Field", source: .customGradient(slowDefinition)),
+                    .validation(duration: 0.5),
+                    true
+                ),
+                (
+                    "custom-fast-8-fields",
+                    WallpaperItem(title: "Fast Fields", source: .customGradient(fastDefinition)),
+                    .validation(duration: 1),
+                    true
+                ),
+            ]
+
+            for (name, item, configuration, expectsEncoding) in cases {
+                let caseDirectory = directoryURL.standardizedFileURL.appendingPathComponent(
+                    name,
+                    isDirectory: true
+                )
+                let phases = AerialPreparationPhaseRecorder()
+                let prepared = try await AerialMediaPreparer.prepare(
+                    item: item,
+                    in: caseDirectory,
+                    configuration: configuration,
+                    progress: { phases.record($0.phase) }
+                )
+                let report = try await AerialMediaValidator.validate(
+                    videoURL: prepared.videoURL,
+                    previewURL: prepared.previewURL,
+                    maximumLongEdge: configuration.maximumLongEdge
+                )
+                guard let definition = item.source.proceduralDefinition else {
+                    fputs("Motionpaper native Aerial self-test failed: missing procedural definition.\n", stderr)
+                    return 1
+                }
+                let expectedDuration = configuration.proceduralDuration / definition.motionSpeed
+                let frameTolerance = 1 / Double(configuration.proceduralFrameRate) + 0.001
+                guard abs(report.duration - expectedDuration) <= frameTolerance,
+                    report.videoSampleCount >= 2,
+                    report.maximumTemporalLevel >= 1,
+                    report.hasTemporalSubLayerAccess,
+                    phases.contains(.encoding) == expectsEncoding
+                else {
+                    fputs(
+                        "Motionpaper native Aerial self-test failed: \(name) timing/profile mismatch.\n",
+                        stderr
+                    )
+                    return 1
+                }
+                print(
+                    "\(name): \(report.pixelWidth)x\(report.pixelHeight), "
+                        + "\(String(format: "%.3f", report.duration))s, "
+                        + "\(report.videoSampleCount) samples"
+                )
+            }
+            print("Motionpaper native Aerial self-test passed (built-in and custom extremes).")
             return 0
         } catch {
             fputs("Motionpaper native Aerial self-test failed: \(error.localizedDescription)\n", stderr)
@@ -172,21 +260,97 @@ private enum SelfTest {
             defer: false
         )
         window.contentView = hostingView
-        window.setFrameOrigin(CGPoint(x: -20_000, y: -20_000))
+        // SwiftUI and layer-backed AppKit views may resolve geometry against
+        // their containing screen. A far-offscreen origin can therefore leak
+        // into cacheDisplay and clip/offset most of the rendered hierarchy.
+        // This developer-only command uses a valid screen coordinate; the app
+        // still has a prohibited activation policy and never takes focus.
+        window.center()
         window.orderFrontRegardless()
-        try? await Task.sleep(nanoseconds: 750_000_000)
-        hostingView.layoutSubtreeIfNeeded()
-        hostingView.displayIfNeeded()
-
         defer {
             window.close()
             try? FileManager.default.removeItem(at: temporaryState)
         }
-        guard let bitmap = hostingView.bitmapImageRepForCachingDisplay(in: hostingView.bounds) else {
-            fputs("Could not allocate the README screenshot bitmap.\n", stderr)
+
+        let previewDeadline = Date().addingTimeInterval(3)
+        var visibleRenderers: [WallpaperRenderView] = []
+        repeat {
+            hostingView.layoutSubtreeIfNeeded()
+            hostingView.displayIfNeeded()
+            visibleRenderers = descendantRenderers(in: hostingView).filter {
+                $0.bounds.width > 1 && $0.bounds.height > 1
+            }
+            // README capture is intentionally still. CAMetalLayer contents are
+            // not guaranteed to participate in AppKit's offscreen cacheDisplay,
+            // so explicitly request each renderer's exact one-frame CGImage
+            // presentation even when that preview normally animates.
+            for renderer in visibleRenderers {
+                renderer.setAnimation(
+                    active: false,
+                    frameRateLimit: 1,
+                    playbackRate: 1,
+                    hostTime: CACurrentMediaTime()
+                )
+            }
+            if !visibleRenderers.isEmpty,
+                visibleRenderers.allSatisfy({
+                    $0.hasPausedSnapshot && $0.pausedSnapshotHasColorVariation
+                })
+            {
+                break
+            }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        } while Date() < previewDeadline
+
+        guard !visibleRenderers.isEmpty,
+            visibleRenderers.allSatisfy({
+                $0.hasPausedSnapshot && $0.pausedSnapshotHasColorVariation
+            })
+        else {
+            fputs("README screenshot failed: a procedural preview was blank.\n", stderr)
             return 1
         }
-        hostingView.cacheDisplay(in: hostingView.bounds, to: bitmap)
+
+        hostingView.displayIfNeeded()
+        window.displayIfNeeded()
+        CATransaction.flush()
+        try? await Task.sleep(nanoseconds: 100_000_000)
+
+        // `cacheDisplay` does not faithfully composite SwiftUI's layer tree or
+        // CAMetal-backed descendants on every macOS release. Capture this
+        // process's real, on-screen borderless window after the exact paused
+        // snapshots have been flushed through AppKit instead.
+        let bitmap: NSBitmapImageRep
+        do {
+            bitmap = try await ScreenshotWindowCapture.bitmap(of: window)
+        } catch {
+            fputs(
+                "Could not capture the README screenshot window: \(error.localizedDescription)\n",
+                stderr
+            )
+            return 1
+        }
+        guard
+            screenshotPixelsAreValid(
+                bitmap,
+                renderers: visibleRenderers,
+                rootView: hostingView
+            )
+        else {
+            if let failedData = bitmap.representation(using: .png, properties: [:]) {
+                try? failedData.write(
+                    to: FileManager.default.temporaryDirectory.appendingPathComponent(
+                        "Motionpaper-Failed-Screenshot.png"
+                    ),
+                    options: .atomic
+                )
+            }
+            fputs(
+                "README screenshot failed: the final AppKit bitmap was clipped or contained a flat procedural preview.\n",
+                stderr
+            )
+            return 1
+        }
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             fputs("Could not encode the README screenshot.\n", stderr)
             return 1
@@ -204,4 +368,199 @@ private enum SelfTest {
         }
     }
 
+    @MainActor
+    private static func descendantRenderers(in view: NSView) -> [WallpaperRenderView] {
+        var result: [WallpaperRenderView] = []
+        if let renderer = view as? WallpaperRenderView {
+            result.append(renderer)
+        }
+        for subview in view.subviews {
+            result.append(contentsOf: descendantRenderers(in: subview))
+        }
+        return result
+    }
+
+    @MainActor
+    private static func screenshotPixelsAreValid(
+        _ bitmap: NSBitmapImageRep,
+        renderers: [WallpaperRenderView],
+        rootView: NSView
+    ) -> Bool {
+        guard bitmap.pixelsWide > 1, bitmap.pixelsHigh > 1,
+            rootView.bounds.width > 1, rootView.bounds.height > 1
+        else { return false }
+
+        // The app background is opaque edge to edge. Sampling the whole output
+        // catches the historical far-offscreen-window failure, where most of
+        // the PNG was transparent and the UI was shifted into one corner.
+        var opaqueSamples = 0
+        var coverageSamples = 0
+        for yStep in 0...6 {
+            for xStep in 0...8 {
+                // A desktop-independent ScreenCaptureKit image can retain a
+                // one-pixel transparent fringe around a borderless window.
+                // Sample evenly through the interior instead of treating that
+                // compositor edge as clipped application content.
+                let x = min(
+                    bitmap.pixelsWide - 1,
+                    bitmap.pixelsWide * (xStep * 2 + 1) / 18
+                )
+                let y = min(
+                    bitmap.pixelsHigh - 1,
+                    bitmap.pixelsHigh * (yStep * 2 + 1) / 14
+                )
+                coverageSamples += 1
+                if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                    color.alphaComponent >= 0.95
+                {
+                    opaqueSamples += 1
+                }
+            }
+        }
+        guard opaqueSamples >= coverageSamples * 9 / 10 else {
+            fputs(
+                "README screenshot coverage audit failed: \(opaqueSamples)/\(coverageSamples) "
+                    + "samples were opaque.\n",
+                stderr
+            )
+            return false
+        }
+
+        let rootBounds = rootView.bounds
+        let scaleX = CGFloat(bitmap.pixelsWide) / rootBounds.width
+        let scaleY = CGFloat(bitmap.pixelsHigh) / rootBounds.height
+        return renderers.allSatisfy { renderer in
+            let rect = renderer.convert(renderer.bounds, to: rootView)
+                .intersection(rootView.bounds)
+            guard rect.width > 1, rect.height > 1 else { return false }
+
+            func gradientPixelAudit(flipY: Bool) -> (
+                valid: Bool, luminanceRange: CGFloat, channelSeparation: CGFloat, samples: Int
+            ) {
+                var minimumLuminance = CGFloat.greatestFiniteMagnitude
+                var maximumLuminance = -CGFloat.greatestFiniteMagnitude
+                var maximumChannelSeparation: CGFloat = 0
+                var samples = 0
+                for yStep in 1...7 {
+                    for xStep in 1...7 {
+                        let pointX = rect.minX + rect.width * CGFloat(xStep) / 8
+                        let pointY = rect.minY + rect.height * CGFloat(yStep) / 8
+                        let pixelX = min(
+                            bitmap.pixelsWide - 1,
+                            max(0, Int((pointX - rootBounds.minX) * scaleX))
+                        )
+                        let rootPixelY = (pointY - rootBounds.minY) * scaleY
+                        let pixelY = min(
+                            bitmap.pixelsHigh - 1,
+                            max(
+                                0,
+                                flipY
+                                    ? bitmap.pixelsHigh - 1 - Int(rootPixelY)
+                                    : Int(rootPixelY)
+                            )
+                        )
+                        guard
+                            let color = bitmap.colorAt(x: pixelX, y: pixelY)?.usingColorSpace(
+                                .sRGB
+                            ),
+                            color.alphaComponent >= 0.9
+                        else { continue }
+                        let red = color.redComponent
+                        let green = color.greenComponent
+                        let blue = color.blueComponent
+                        let luminance = red * 0.2126 + green * 0.7152 + blue * 0.0722
+                        minimumLuminance = min(minimumLuminance, luminance)
+                        maximumLuminance = max(maximumLuminance, luminance)
+                        maximumChannelSeparation = max(
+                            maximumChannelSeparation,
+                            max(red, green, blue) - min(red, green, blue)
+                        )
+                        samples += 1
+                    }
+                }
+                let luminanceRange = maximumLuminance - minimumLuminance
+                return (
+                    samples >= 24
+                        && luminanceRange >= 0.04
+                        && maximumChannelSeparation >= 0.08,
+                    luminanceRange,
+                    maximumChannelSeparation,
+                    samples
+                )
+            }
+            // ScreenCaptureKit and NSBitmapImageRep expose opposite row origins
+            // on some SDK/OS combinations. Validate the renderer's exact root
+            // rect under both conventions; global coverage above still catches
+            // any actual offset or clipping.
+            let direct = gradientPixelAudit(flipY: false)
+            let flipped = gradientPixelAudit(flipY: true)
+            if !direct.valid && !flipped.valid {
+                fputs(
+                    "README screenshot renderer audit failed for \(NSStringFromRect(rect)): "
+                        + "direct range=\(direct.luminanceRange), color=\(direct.channelSeparation), "
+                        + "samples=\(direct.samples); flipped range=\(flipped.luminanceRange), "
+                        + "color=\(flipped.channelSeparation), samples=\(flipped.samples).\n",
+                    stderr
+                )
+            }
+            return direct.valid || flipped.valid
+        }
+    }
+
+}
+
+enum ScreenshotWindowCapture {
+    enum CaptureError: LocalizedError {
+        case unsupported
+        case windowUnavailable
+
+        var errorDescription: String? {
+            switch self {
+            case .unsupported:
+                "The screenshot command requires macOS 14.4 or newer."
+            case .windowUnavailable:
+                "ScreenCaptureKit did not publish Motionpaper's window."
+            }
+        }
+    }
+
+    @MainActor
+    static func bitmap(of window: NSWindow) async throws -> NSBitmapImageRep {
+        guard #available(macOS 14.4, *) else { throw CaptureError.unsupported }
+        let content = try await SCShareableContent.currentProcess
+        guard
+            let shareableWindow = content.windows.first(where: {
+                $0.windowID == CGWindowID(window.windowNumber)
+            })
+        else { throw CaptureError.windowUnavailable }
+
+        let filter = SCContentFilter(desktopIndependentWindow: shareableWindow)
+        let configuration = SCStreamConfiguration()
+        configuration.width = max(1, Int(window.contentLayoutRect.width.rounded()))
+        configuration.height = max(1, Int(window.contentLayoutRect.height.rounded()))
+        configuration.showsCursor = false
+        configuration.ignoreShadowsSingleWindow = true
+        let image = try await SCScreenshotManager.captureImage(
+            contentFilter: filter,
+            configuration: configuration
+        )
+        return NSBitmapImageRep(cgImage: image)
+    }
+}
+
+private final class AerialPreparationPhaseRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var phases: Set<AerialMediaPreparationPhase> = []
+
+    func record(_ phase: AerialMediaPreparationPhase) {
+        lock.lock()
+        phases.insert(phase)
+        lock.unlock()
+    }
+
+    func contains(_ phase: AerialMediaPreparationPhase) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return phases.contains(phase)
+    }
 }

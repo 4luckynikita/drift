@@ -2,6 +2,8 @@ import AVFoundation
 import CoreImage
 import CoreMedia
 import CoreVideo
+import CryptoKit
+import Darwin
 import Foundation
 import ImageIO
 import MotionpaperCore
@@ -107,11 +109,102 @@ enum AerialMediaPreparationError: LocalizedError {
 /// integration. All decoding, rendering, encoding, and validation work runs away
 /// from the main actor. Progress callbacks are delivered on that worker task.
 enum AerialMediaPreparer {
+    private static let proceduralGate = ProceduralAerialPreparationGate()
+    private static let proceduralCache = ProceduralAerialDerivativeCache()
+    private static let proceduralRendererRevision = 2
+
     static func prepare(
         item: WallpaperItem,
         in workingDirectory: URL,
         configuration: AerialMediaPreparationConfiguration = .production,
         progress: @escaping AerialMediaProgressHandler = { _ in }
+    ) async throws -> PreparedAerialMedia {
+        guard item.source.proceduralDefinition != nil else {
+            return try await prepareWithoutSerialization(
+                item: item,
+                in: workingDirectory,
+                configuration: configuration,
+                progress: progress
+            )
+        }
+
+        // The legacy companion and native Aerial integration can both request
+        // the same procedural wallpaper during startup. VideoToolbox is already
+        // internally parallel; running two complete 10-bit renders at once only
+        // doubles GPU/encoder pressure and makes both transactions slower.
+        let waiterID = UUID()
+        let acquired = await withTaskCancellationHandler {
+            await proceduralGate.acquire(waiterID: waiterID)
+        } onCancel: {
+            Task { await proceduralGate.cancel(waiterID: waiterID) }
+        }
+        guard acquired else { throw CancellationError() }
+
+        do {
+            try Task.checkCancellation()
+            let cacheKey = proceduralDerivativeKey(item: item, configuration: configuration)
+            if let cacheKey,
+                let cached = try await proceduralCache.materialize(
+                    key: cacheKey,
+                    itemID: item.id,
+                    in: workingDirectory,
+                    maximumLongEdge: configuration.maximumLongEdge
+                )
+            {
+                progress(
+                    AerialMediaPreparationProgress(
+                        phase: .finishing,
+                        phaseFraction: 1,
+                        overallFraction: 1
+                    )
+                )
+                await proceduralGate.release()
+                return cached
+            }
+
+            let prepared = try await prepareWithoutSerialization(
+                item: item,
+                in: workingDirectory,
+                configuration: configuration,
+                progress: progress
+            )
+            if let cacheKey {
+                await proceduralCache.store(key: cacheKey, prepared: prepared)
+            }
+            await proceduralGate.release()
+            return prepared
+        } catch {
+            await proceduralGate.release()
+            throw error
+        }
+    }
+
+    private static func proceduralDerivativeKey(
+        item: WallpaperItem,
+        configuration: AerialMediaPreparationConfiguration
+    ) -> String? {
+        guard let definition = item.source.proceduralDefinition else { return nil }
+        let payload = ProceduralDerivativeFingerprintPayload(
+            rendererRevision: proceduralRendererRevision,
+            definition: ProceduralPixelContract(definition),
+            maximumLongEdge: configuration.maximumLongEdge,
+            proceduralWidth: configuration.proceduralWidth,
+            proceduralHeight: configuration.proceduralHeight,
+            proceduralFrameRate: configuration.proceduralFrameRate,
+            proceduralDuration: configuration.proceduralDuration,
+            previewMaximumLongEdge: configuration.previewMaximumLongEdge
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(payload) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func prepareWithoutSerialization(
+        item: WallpaperItem,
+        in workingDirectory: URL,
+        configuration: AerialMediaPreparationConfiguration,
+        progress: @escaping AerialMediaProgressHandler
     ) async throws -> PreparedAerialMedia {
         let preparationTask = Task.detached(priority: .userInitiated) {
             let worker = AerialMediaPreparationWorker(
@@ -130,12 +223,339 @@ enum AerialMediaPreparer {
     }
 }
 
+private struct ProceduralDerivativeFingerprintPayload: Encodable {
+    let rendererRevision: Int
+    let definition: ProceduralPixelContract
+    let maximumLongEdge: Int
+    let proceduralWidth: Int
+    let proceduralHeight: Int
+    let proceduralFrameRate: Int
+    let proceduralDuration: Double
+    let previewMaximumLongEdge: Int
+}
+
+/// Canonical media pixels deliberately exclude editor-only field UUIDs and
+/// wallpaper library metadata. Equivalent definitions can therefore share one
+/// movie even after duplicate/rename operations.
+struct ProceduralPixelContract: Encodable {
+    struct Field: Encodable {
+        let color: ProceduralRGBA
+        let spread: Double
+    }
+
+    let background: ProceduralRGBA
+    let fields: [Field]
+    let motionSpeed: Double
+    let motionAmount: Double
+    let fieldScale: Double
+    let motionSeed: UInt64
+
+    init(_ proposedDefinition: ProceduralGradientDefinition) {
+        let definition = proposedDefinition.repaired()
+        background = definition.background
+        fields = definition.fields.map {
+            Field(color: $0.effectiveColor, spread: $0.spread)
+        }
+        motionSpeed = definition.motionSpeed
+        motionAmount = definition.motionAmount
+        fieldScale = definition.fieldScale
+        motionSeed = definition.motionSeed
+    }
+}
+
+/// A cancellation-aware FIFO used only for procedural encodes. An actor method
+/// that simply awaited the encoder would be reentrant, so it would not actually
+/// serialize competing native and compatibility renders.
+private actor ProceduralAerialPreparationGate {
+    private struct Waiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Bool, Never>
+    }
+
+    private var isOccupied = false
+    private var activeWaiterID: UUID?
+    private var waiters: [Waiter] = []
+    private var cancelledBeforeRegistration: Set<UUID> = []
+
+    func acquire(waiterID: UUID) async -> Bool {
+        guard cancelledBeforeRegistration.remove(waiterID) == nil,
+            !Task.isCancelled
+        else { return false }
+        if !isOccupied {
+            isOccupied = true
+            activeWaiterID = waiterID
+            return true
+        }
+        return await withCheckedContinuation { continuation in
+            guard !Task.isCancelled else {
+                continuation.resume(returning: false)
+                return
+            }
+            waiters.append(Waiter(id: waiterID, continuation: continuation))
+        }
+    }
+
+    func cancel(waiterID: UUID) {
+        if let index = waiters.firstIndex(where: { $0.id == waiterID }) {
+            let waiter = waiters.remove(at: index)
+            waiter.continuation.resume(returning: false)
+        } else if activeWaiterID != waiterID {
+            // Cancellation handlers can reach this actor just before the
+            // operation registers its continuation. Remember that exact ID so
+            // acquire cannot subsequently enqueue a canceled task for the
+            // duration of the current long encode.
+            cancelledBeforeRegistration.insert(waiterID)
+        }
+    }
+
+    func release() {
+        if waiters.isEmpty {
+            isOccupied = false
+            activeWaiterID = nil
+        } else {
+            let waiter = waiters.removeFirst()
+            activeWaiterID = waiter.id
+            waiter.continuation.resume(returning: true)
+        }
+    }
+}
+
+/// Keeps the most recently rendered procedural movie alive for this process so
+/// native Aerial and the legacy screen-saver companion consume one validated
+/// derivative. Materialization uses hard links on the normal APFS layout and a
+/// copy fallback across volumes; callers still receive private paths in their
+/// own already-validated working directories.
+private actor ProceduralAerialDerivativeCache {
+    private struct Entry {
+        let videoURL: URL
+        let previewURL: URL
+    }
+
+    private static let ownershipMarkerName = ".motionpaper-procedural-cache-v1"
+    private static let ownershipMarkerContents = Data(
+        "io.github.fourluckynikita.motionpaper.procedural-cache-v1".utf8
+    )
+    private static let directoryPrefix = "Motionpaper-Procedural-"
+
+    private let rootURL: URL?
+    private var entries: [String: Entry] = [:]
+    private let fileManager = FileManager.default
+
+    init() {
+        let temporaryDirectory = FileManager.default.temporaryDirectory
+        Self.reclaimDeadOwnerCaches(in: temporaryDirectory)
+        let proposedRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "\(Self.directoryPrefix)\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        do {
+            try FileManager.default.createDirectory(
+                at: proposedRoot,
+                withIntermediateDirectories: false,
+                attributes: [.posixPermissions: 0o700]
+            )
+            let marker = proposedRoot.appendingPathComponent(Self.ownershipMarkerName)
+            try Self.ownershipMarkerContents.write(to: marker, options: .atomic)
+            rootURL = proposedRoot
+        } catch {
+            rootURL = nil
+        }
+    }
+
+    deinit {
+        guard let rootURL else { return }
+        guard Self.isOwnedCacheDirectory(rootURL) else { return }
+        try? FileManager.default.removeItem(at: rootURL)
+    }
+
+    func materialize(
+        key: String,
+        itemID: UUID,
+        in workingDirectory: URL,
+        maximumLongEdge: Int
+    ) async throws -> PreparedAerialMedia? {
+        try Task.checkCancellation()
+        guard let entry = entries[key] else { return nil }
+        guard entryIsUsable(entry) else {
+            try? fileManager.removeItem(at: entry.videoURL)
+            try? fileManager.removeItem(at: entry.previewURL)
+            entries.removeValue(forKey: key)
+            return nil
+        }
+
+        do {
+            try prepareWorkingDirectory(workingDirectory)
+        } catch {
+            // Let the regular worker produce the public invalid-directory error.
+            return nil
+        }
+
+        let token = UUID().uuidString.lowercased()
+        let videoURL = workingDirectory.appendingPathComponent(
+            "Motionpaper-Aerial-\(token).mov"
+        )
+        let previewURL = workingDirectory.appendingPathComponent(
+            "Motionpaper-Aerial-\(token).png"
+        )
+        do {
+            try linkOrCopy(entry.videoURL, to: videoURL)
+            try linkOrCopy(entry.previewURL, to: previewURL)
+            try Task.checkCancellation()
+            let validation = try await AerialMediaValidator.validate(
+                videoURL: videoURL,
+                previewURL: previewURL,
+                maximumLongEdge: maximumLongEdge
+            )
+            return PreparedAerialMedia(
+                itemID: itemID,
+                videoURL: videoURL,
+                previewURL: previewURL,
+                duration: validation.duration,
+                pixelWidth: validation.pixelWidth,
+                pixelHeight: validation.pixelHeight,
+                nominalFrameRate: validation.nominalFrameRate
+            )
+        } catch {
+            try? fileManager.removeItem(at: videoURL)
+            try? fileManager.removeItem(at: previewURL)
+            if error is CancellationError { throw error }
+            try? fileManager.removeItem(at: entry.videoURL)
+            try? fileManager.removeItem(at: entry.previewURL)
+            entries.removeValue(forKey: key)
+            return nil
+        }
+    }
+
+    func store(key: String, prepared: PreparedAerialMedia) {
+        guard let rootURL else { return }
+        let cachedVideo = rootURL.appendingPathComponent("\(key).mov")
+        let cachedPreview = rootURL.appendingPathComponent("\(key).png")
+        do {
+            // A previous interrupted store may have left only one sibling and
+            // no dictionary entry. These exact paths live beneath our random,
+            // mode-0700 root and are safe to replace.
+            try? fileManager.removeItem(at: cachedVideo)
+            try? fileManager.removeItem(at: cachedPreview)
+            entries.removeValue(forKey: key)
+            try linkOrCopy(prepared.videoURL, to: cachedVideo)
+            try linkOrCopy(prepared.previewURL, to: cachedPreview)
+            let entry = Entry(
+                videoURL: cachedVideo,
+                previewURL: cachedPreview
+            )
+            guard entryIsUsable(entry) else { throw CocoaError(.fileReadCorruptFile) }
+
+            let oldEntries = entries
+            entries = [key: entry]
+            for (oldKey, oldEntry) in oldEntries where oldKey != key {
+                try? fileManager.removeItem(at: oldEntry.videoURL)
+                try? fileManager.removeItem(at: oldEntry.previewURL)
+            }
+        } catch {
+            try? fileManager.removeItem(at: cachedVideo)
+            try? fileManager.removeItem(at: cachedPreview)
+        }
+    }
+
+    private func prepareWorkingDirectory(_ url: URL) throws {
+        try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
+        let values = try url.resourceValues(forKeys: [
+            .isDirectoryKey, .isSymbolicLinkKey, .isWritableKey,
+        ])
+        guard values.isDirectory == true,
+            values.isSymbolicLink != true,
+            values.isWritable != false
+        else { throw AerialMediaPreparationError.invalidWorkingDirectory }
+    }
+
+    private func entryIsUsable(_ entry: Entry) -> Bool {
+        [entry.videoURL, entry.previewURL].allSatisfy { url in
+            guard
+                let values = try? url.resourceValues(forKeys: [
+                    .isRegularFileKey, .isSymbolicLinkKey, .isReadableKey, .fileSizeKey,
+                ])
+            else { return false }
+            return values.isRegularFile == true
+                && values.isSymbolicLink != true
+                && values.isReadable != false
+                && (values.fileSize ?? 0) > 0
+        }
+    }
+
+    private func linkOrCopy(_ source: URL, to destination: URL) throws {
+        do {
+            try fileManager.linkItem(at: source, to: destination)
+        } catch {
+            try fileManager.copyItem(at: source, to: destination)
+        }
+    }
+
+    /// Static actors are not guaranteed to deinitialize at normal process
+    /// exit. Reclaim only an exact marker-owned directory whose recorded PID no
+    /// longer exists; PID reuse intentionally leaves an old directory alone.
+    private static func reclaimDeadOwnerCaches(in temporaryDirectory: URL) {
+        let fileManager = FileManager.default
+        guard
+            let contents = try? fileManager.contentsOfDirectory(
+                at: temporaryDirectory,
+                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+                options: [.skipsHiddenFiles]
+            )
+        else { return }
+
+        for url in contents {
+            let name = url.lastPathComponent
+            guard name.hasPrefix(directoryPrefix) else { continue }
+            let suffix = name.dropFirst(directoryPrefix.count)
+            let parts = suffix.split(separator: "-", maxSplits: 1)
+            guard parts.count == 2,
+                let ownerPID = Int32(parts[0]),
+                UUID(uuidString: String(parts[1])) != nil,
+                ownerPID != getpid()
+            else { continue }
+
+            errno = 0
+            let processIsAlive = Darwin.kill(ownerPID, 0) == 0 || errno == EPERM
+            guard !processIsAlive, errno == ESRCH,
+                isOwnedCacheDirectory(url)
+            else { continue }
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
+    private static func isOwnedCacheDirectory(_ url: URL) -> Bool {
+        let fileManager = FileManager.default
+        guard
+            let directoryValues = try? url.resourceValues(forKeys: [
+                .isDirectoryKey, .isSymbolicLinkKey,
+            ]),
+            directoryValues.isDirectory == true,
+            directoryValues.isSymbolicLink != true,
+            let attributes = try? fileManager.attributesOfItem(atPath: url.path),
+            let owner = attributes[.ownerAccountID] as? NSNumber,
+            owner.uint32Value == getuid()
+        else { return false }
+
+        let marker = url.appendingPathComponent(ownershipMarkerName)
+        guard
+            let markerValues = try? marker.resourceValues(forKeys: [
+                .isRegularFileKey, .isSymbolicLinkKey,
+            ]),
+            markerValues.isRegularFile == true,
+            markerValues.isSymbolicLink != true,
+            let contents = try? Data(contentsOf: marker)
+        else { return false }
+        return contents == ownershipMarkerContents
+    }
+}
+
 private final class AerialMediaPreparationWorker {
     private let item: WallpaperItem
     private let workingDirectory: URL
     private let configuration: AerialMediaPreparationConfiguration
     private let progress: AerialMediaProgressHandler
     private let fileManager = FileManager.default
+    private let proceduralWorkspace = ProceduralSceneRenderWorkspace()
     private var lastReportedOverallProgress = -1.0
 
     init(
@@ -176,7 +596,10 @@ private final class AerialMediaPreparationWorker {
             try await transcodeImportedVideo(reference, to: temporaryVideoURL)
         case .procedural(let scene):
             report(.inspecting, phaseFraction: 1, overallFraction: 0.05, force: true)
-            try await renderProceduralScene(scene, to: temporaryVideoURL)
+            try await renderProceduralGradient(scene.definition, to: temporaryVideoURL)
+        case .customGradient(let definition):
+            report(.inspecting, phaseFraction: 1, overallFraction: 0.05, force: true)
+            try await renderProceduralGradient(definition, to: temporaryVideoURL)
         }
 
         try Task.checkCancellation()
@@ -359,11 +782,27 @@ private final class AerialMediaPreparationWorker {
         report(.encoding, phaseFraction: 1, overallFraction: 0.88, force: true)
     }
 
-    private func renderProceduralScene(_ scene: ProceduralScene, to destination: URL) async throws {
+    private func renderProceduralGradient(
+        _ proposedDefinition: ProceduralGradientDefinition,
+        to destination: URL
+    ) async throws {
+        let definition = proposedDefinition.repaired()
         let width = evenFloor(configuration.proceduralWidth)
         let height = evenFloor(configuration.proceduralHeight)
         let frameRate = configuration.proceduralFrameRate
-        let frameCount = max(2, Int((configuration.proceduralDuration * Double(frameRate)).rounded()))
+        // Encode one mathematically complete loop. Apple owns playback rate on
+        // the native surface, so changing the movie duration is the only way to
+        // preserve the definition's tempo and a seamless endpoint there.
+        let renderedDuration = configuration.proceduralDuration / definition.motionSpeed
+        guard renderedDuration.isFinite,
+            renderedDuration >= 2 / Double(frameRate),
+            renderedDuration <= 300
+        else {
+            throw AerialMediaPreparationError.invalidConfiguration(
+                "the speed-adjusted loop duration is out of range"
+            )
+        }
+        let frameCount = max(2, Int((renderedDuration * Double(frameRate)).rounded()))
         let writerContext = try makeWriter(
             destination: destination,
             width: width,
@@ -419,9 +858,10 @@ private final class AerialMediaPreparationWorker {
             let image: CIImage
             do {
                 image = try ProceduralSceneImageRenderer.frame(
-                    scene: scene,
+                    definition: definition,
                     phase: phase,
-                    bounds: bounds
+                    bounds: bounds,
+                    workspace: proceduralWorkspace
                 )
             } catch is CancellationError {
                 throw CancellationError()

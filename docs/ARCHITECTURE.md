@@ -107,18 +107,23 @@ Loop handling preserves the last valid pixel buffer while AVFoundation seeks bac
 
 ## Display rendering
 
-Each active, non-mirrored screen has its own Metal-backed render view. For video, the renderer receives a shared source pixel buffer and calculates geometry from:
+Each active, non-mirrored screen has its own Metal-backed render view. The renderer receives either a shared video pixel buffer or a procedural definition and calculates geometry from:
 
 - Presentation dimensions after the track's preferred transform
 - Display backing-pixel dimensions
 - Fill or Fit mode
 - A normalized focal point
+- A bounded scene-zoom factor
 
 Fill and Fit are per display. There is deliberately no v1 “span across displays” mode.
 
 The renderer preserves aspect ratio. Fill scales until the display bounds are covered and offsets the overflow around the focal point. Fit scales until the complete frame is visible and clears uncovered space with the stored background color. Rotation, Retina scale, and drawable-size changes remain display-local concerns. v1 renders into an 8-bit sRGB drawable; it does not promise an HDR output pipeline.
 
-Built-in scenes have one renderer-independent palette, ten-second motion model, and 1920×1080 canonical canvas. The desktop samples that model live through the same Core Image graph used to prepare native Aerial media, then center-crops the canonical canvas independently for each display. This prevents portrait and MacBook displays from reflowing the composition or changing glow radii. A shared monotonic clock keeps every desktop window in phase, and the procedural drawable's long edge is capped at the canonical resolution before compositor scaling to avoid wasting fill rate on mathematically smooth gradients.
+Built-in scenes are immutable instances of the same definition used by custom gradients. A definition contains a background, one to eight stable color fields, strength and spread per field, overall field scale, motion amount, motion speed, and a deterministic seed. Integer-frequency motion paths keep every supported field count seamless. Aurora, Afterglow, and Moon Tide preserve their original three-field palettes and motion as cloneable presets.
+
+Procedural content uses a ten-second base motion model and 1920×1080 canonical canvas. The desktop samples the canonical Core Image graph live, then applies Fill/Fit, focal point, and zoom independently for each display. This prevents portrait and MacBook displays from reflowing the composition or changing field radii. A shared monotonic clock keeps desktop windows in phase, and the procedural drawable's long edge is capped at the canonical resolution before compositor scaling to avoid wasting fill rate on mathematically smooth gradients. Saved gradient speed changes the source loop duration; the desktop-wide playback preference multiplies that rate only at live playback time.
+
+The same render graph supplies app previews and both Lock Screen preparation paths. Definitions are repaired once at persistence or source boundaries; the display hot loop consumes an already validated definition without rebuilding arrays or UUID sets every frame.
 
 Render ticks are capped by source cadence, display refresh, and the selected energy profile. The most recent decoded video buffer remains available across duplicate ticks and pauses. Assignment reconciliation releases unreferenced video sources, and poster thumbnails live only in a bounded-by-library in-memory cache.
 
@@ -175,7 +180,7 @@ When the app exits or crashes, the compositor removes its desktop windows and th
 
 ## Persistence and recovery
 
-User state includes library records, persistent media references, per-display assignments and geometry, playback profile, login preference, and explicit paused state. Writes are versioned and atomic. A schema version allows future migrations, while load-time repair clamps numeric values, removes duplicate records, and replaces invalid references with the safe built-in wallpaper.
+User state includes library records, embedded custom-gradient definitions, persistent media references, per-display assignments and framing, playback profile, login preference, and explicit paused state. Writes are versioned and atomic. Schema version 2 adds custom gradients and scene zoom; version 1 decodes with a neutral 100% zoom and is upgraded in memory without rewriting the only readable older file. When upgrading a linked v1 setup, every known display inherits the previously visible global framing so stale dormant crops cannot reappear under v2's independent framing model. Load-time repair clamps numeric values, bounds field counts, repairs duplicate field identifiers, removes duplicate library records, and replaces invalid references with the safe built-in wallpaper.
 
 On corrupt state, Motionpaper preserves enough diagnostic context to report the failure, starts from safe defaults, and uses the built-in wallpaper rather than presenting a blank desktop. No preference write should destroy the only readable previous state.
 
@@ -187,13 +192,13 @@ The app bundle contains a separate public `ScreenSaver.framework` plug-in at `Co
 
 Installation occurs only after explicit user action and copies the plug-in into `~/Library/Screen Savers`. The user manually selects it in System Settings. Uninstall removes Motionpaper's per-user copy. There is no privileged helper, daemon, SIP change, `loginwindow` injection, or authentication modification.
 
-The system screen-saver host cannot reuse the main app's live security-scoped file access. When a video is selected for the companion, Motionpaper stages it at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov`, preferring a space-efficient hard link and falling back to a copy across volumes. The saver selects only the staged file's video track and falls back to its procedural animation when the file is absent or invalid. This is app-private operational data, can consume roughly the size of the source video in the copy case, and is removed when the companion is uninstalled.
+The system screen-saver host cannot reuse the main app's live state or security-scoped file access. Motionpaper therefore stages the selected item at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov`. Videos prefer a space-efficient hard link and fall back to a copy across volumes. Built-in and custom procedural definitions are rendered through the canonical graph into a fingerprinted silent compatibility movie that is reused until its pixel contract or renderer revision changes. Native and legacy requests for an identical definition/configuration are serialized and materialized from one validated process-local derivative under macOS's temporary directory. Its random directory is mode `0700` and marker-owned; teardown removes it when possible, and the next process reclaims only exact markers belonging to a dead PID. The saver selects only the staged file's video track and falls back to its internal procedural animation when the file is absent or invalid. This is app-private operational data and is removed when the companion is uninstalled.
 
 The saver maintains the same no-audio rule and requests aspect-fill inside each view that the system host provides. Because macOS hosts it and owns both multi-display presentation and the authentication UI, availability of animation at a particular display or lock surface is a platform decision. See [LOCK_SCREEN.md](LOCK_SCREEN.md) for the remaining lid-wake and secondary-display limits on macOS 26.
 
 ## Native Aerial experiment
 
-The native Lock Screen integration is a second, independent path for Tahoe. It exists because an immediate session lock may ask `loginwindow` to compose the native desktop wallpaper without starting the selected screen saver. Motionpaper transcodes an imported video or renders a built-in scene as an Aerial-compatible movie, registers an owned asset in the current user's private wallpaper manifest, and changes the per-user wallpaper store to a global linked Aerial selection. `WallpaperAgent` and Apple's Aerial extension render the resulting surfaces; Motionpaper never overlays or replaces authentication controls.
+The native Lock Screen integration is a second, independent path for Tahoe. It exists because an immediate session lock may ask `loginwindow` to compose the native desktop wallpaper without starting the selected screen saver. Motionpaper transcodes an imported video or renders a built-in or custom procedural definition as an Aerial-compatible movie, registers an owned asset in the current user's private wallpaper manifest, and changes the per-user wallpaper store to a global linked Aerial selection. `WallpaperAgent` and Apple's Aerial extension render the resulting surfaces; Motionpaper never overlays or replaces authentication controls.
 
 This is an undocumented integration, not a supported Apple API. It is **EXPERIMENTAL on macOS 26.5.1 build 25F80**. Repeated Control–Command–Q, Power/Touch ID, lid close/wake, and long-loop playback are verified on one 2023 14-inch M3 Pro MacBook Pro; multiple-display Lock Screen behavior remains unverified. Activation is gated to that exact build and fails closed when required files or schema are unfamiliar.
 
@@ -215,7 +220,9 @@ Motionpaper-owned recovery state is held at:
 
 The backup directory also contains a persistent `.lifecycle.lock` and may briefly contain ownership-marked `.transaction*` rollback workspaces. These serialize multiple app instances and make interrupted filesystem operations detectable.
 
-The preparation pipeline produces a silent `.mov` with exactly one HEVC Main 10 video track, conservative seek/key-frame properties, and a validated PNG preview. It does not alter imported source media. Built-in procedural scenes are rendered locally into this same format from the canonical desktop scene graph.
+The preparation pipeline produces a silent `.mov` with exactly one HEVC Main 10 video track, conservative seek/key-frame properties, and a validated PNG preview. It does not alter imported source media. Built-in and custom procedural wallpapers are rendered locally into this same format from the canonical desktop scene graph, with the saved gradient speed baked into the movie duration.
+
+Procedural preparation is cancellation-aware and globally serialized because two concurrent Core Image/VideoToolbox encodes would only double GPU and encoder pressure. A process-local, content-addressed derivative cache lets the legacy companion and native integration consume one validated render when their pixel contract and output settings match. The key excludes editor-only field identifiers and wallpaper titles, but includes every pixel-affecting value, output dimension, cadence, duration, and renderer revision. Cache materialization gives each transaction its own hard-linked or copied paths. Its temporary root is random, user-only, ownership-marked, and reclaimed only after its encoded owner process is no longer alive.
 
 Filesystem changes are serialized as one ownership-aware transaction:
 
@@ -242,7 +249,7 @@ See [PRIVACY.md](PRIVACY.md) for the user-facing data inventory.
 
 ## Testing strategy
 
-Pure logic tests cover per-display crop transforms, focal-point clamping, stable built-in IDs, Codable round trips, persisted-state repair, atomic persistence, corrupt-state preservation, and missing-file validation.
+Pure logic tests cover per-display crop/zoom transforms, focal-point clamping, stable built-in and field IDs, arbitrary-field seamless motion, custom-definition Codable round trips, v1-to-v2 state migration, persisted-state repair, atomic persistence, corrupt-state preservation, and missing-file validation.
 
 The packaged executable also has self-test and synthetic-video decode smoke-test paths for release validation. Pure native-integration tests use isolated directory trees and mutation checkpoints to cover schema rejection, ownership collisions, atomic commit, rollback, update, and conditional restoration without touching live wallpaper data. These tests do not establish real Lock Screen behavior.
 
