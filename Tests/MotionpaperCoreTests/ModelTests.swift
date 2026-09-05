@@ -153,9 +153,16 @@ final class ModelTests: XCTestCase {
             metadata: metadata
         )
         let repaired = PersistedState(importedWallpapers: [item]).repaired()
+        let repairedAgain = PersistedState(importedWallpapers: [item]).repaired()
 
         guard case .customGradient(let gradient) = repaired.importedWallpapers.first?.source else {
             return XCTFail("The repaired custom gradient was discarded")
+        }
+        guard
+            case .customGradient(let gradientAgain) =
+                repairedAgain.importedWallpapers.first?.source
+        else {
+            return XCTFail("The repeatedly repaired custom gradient was discarded")
         }
         XCTAssertNil(repaired.importedWallpapers[0].metadata)
         XCTAssertEqual(gradient.fields.count, ProceduralGradientDefinition.fieldCountRange.upperBound)
@@ -170,6 +177,7 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(gradient.fields[1].strength, ProceduralGradientField.strengthRange.upperBound)
         XCTAssertEqual(gradient.fields[1].spread, ProceduralGradientField.spreadRange.lowerBound)
         XCTAssertTrue(gradient.fields.allSatisfy { (0...1).contains($0.color.blue) })
+        XCTAssertEqual(gradientAgain, gradient)
     }
 
     func testCustomGradientRepairAlwaysKeepsAtLeastOneField() {
@@ -177,9 +185,11 @@ final class ModelTests: XCTestCase {
         definition.fields = []
 
         let repaired = definition.repaired()
+        let repairedAgain = definition.repaired()
 
         XCTAssertEqual(repaired.fields.count, ProceduralGradientDefinition.fieldCountRange.lowerBound)
         XCTAssertEqual(repaired.fields[0].effectiveColor.alpha, 0.86)
+        XCTAssertEqual(repairedAgain, repaired)
     }
 
     func testRepairRejectsPersistedCopiesOfBuiltInSourceCases() {

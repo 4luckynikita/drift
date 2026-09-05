@@ -156,6 +156,30 @@ final class ProceduralSceneGeometryTests: XCTestCase {
         )
     }
 
+    func testTrustedRenderLoopSamplingMatchesValidatedSampling() {
+        var definition = ProceduralScene.tide.definition
+        definition.fields.append(
+            ProceduralGradientField(
+                color: ProceduralRGBA(red: 0.9, green: 0.3, blue: 0.7, alpha: 0.8),
+                strength: 0.63,
+                spread: 1.4
+            ))
+        definition.motionAmount = 0.45
+        definition.fieldScale = 1.2
+        definition.motionSeed = 0xCAFE_BABE
+        let repaired = definition.repaired()
+
+        for phase in [0.0, 0.17, .pi / 2, .pi, 5.91, 2 * Double.pi] {
+            XCTAssertEqual(
+                ProceduralSceneGeometry.sample(phase: phase, definition: definition),
+                ProceduralSceneGeometry.sample(
+                    phase: phase,
+                    repairedDefinition: repaired
+                )
+            )
+        }
+    }
+
     func testZeroMotionAmountFreezesEveryGeometricProperty() {
         var definition = ProceduralScene.aurora.definition
         definition.motionAmount = 0

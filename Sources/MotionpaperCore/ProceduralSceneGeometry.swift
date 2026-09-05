@@ -145,10 +145,12 @@ public struct ProceduralGradientDefinition: Codable, Equatable, Sendable {
         var result: [ProceduralGradientField] = []
         result.reserveCapacity(min(proposedFields.count, fieldCountRange.upperBound))
 
-        for proposed in proposedFields.prefix(fieldCountRange.upperBound) {
+        for (ordinal, proposed) in proposedFields.prefix(fieldCountRange.upperBound).enumerated() {
             var field = proposed.repaired()
+            var repairAttempt = 0
             while seen.contains(field.id) {
-                field.id = UUID()
+                field.id = deterministicRepairID(ordinal: ordinal, attempt: repairAttempt)
+                repairAttempt += 1
             }
             seen.insert(field.id)
             result.append(field)
@@ -157,11 +159,28 @@ public struct ProceduralGradientDefinition: Codable, Equatable, Sendable {
         if result.isEmpty {
             result.append(
                 ProceduralGradientField(
+                    id: deterministicRepairID(ordinal: 0, attempt: 0),
                     color: ProceduralRGBA(red: 0.36, green: 0.07, blue: 0.92, alpha: 1),
                     strength: 0.86
                 ))
         }
         return result
+    }
+
+    /// A stable, private namespace for repairing malformed duplicate identifiers.
+    /// Persisted-state repair intentionally does not rewrite the user's only
+    /// readable file during load, so random replacement IDs would change source
+    /// fingerprints and rebuild compatibility media on every launch.
+    private static func deterministicRepairID(ordinal: Int, attempt: Int) -> UUID {
+        UUID(
+            uuid: (
+                0x4D, 0x50, 0x52, 0x47, 0x52, 0x45, 0x50,
+                UInt8(truncatingIfNeeded: ordinal),
+                0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+                UInt8(truncatingIfNeeded: attempt >> 8),
+                UInt8(truncatingIfNeeded: attempt)
+            )
+        )
     }
 
     private static func clamped(
@@ -284,8 +303,17 @@ public enum ProceduralSceneGeometry {
         phase: Double,
         definition proposedDefinition: ProceduralGradientDefinition
     ) -> ProceduralSceneSample {
+        sample(phase: phase, repairedDefinition: proposedDefinition.repaired())
+    }
+
+    /// Allocation-free sampling for render loops that already repaired the
+    /// definition at their source boundary. Callers must not pass raw decoded
+    /// state here; use `sample(phase:definition:)` for untrusted values.
+    public static func sample(
+        phase: Double,
+        repairedDefinition definition: ProceduralGradientDefinition
+    ) -> ProceduralSceneSample {
         let phase = normalizedPhase(phase)
-        let definition = proposedDefinition.repaired()
         let glows = definition.fields.enumerated().map { index, field in
             let legacyField = index < 3
             let seedOffset = seededPhase(seed: definition.motionSeed, index: index)
