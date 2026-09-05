@@ -205,7 +205,8 @@ struct LibraryView: View {
             replacingItemID: nil,
             title: title,
             definition: definition,
-            originLabel: origin
+            originLabel: origin,
+            honorReduceMotion: model.state.preferences.honorReduceMotion
         )
     }
 
@@ -218,7 +219,8 @@ struct LibraryView: View {
             replacingItemID: item.id,
             title: item.title,
             definition: definition,
-            originLabel: "Editing a custom gradient from your library"
+            originLabel: "Editing a custom gradient from your library",
+            honorReduceMotion: model.state.preferences.honorReduceMotion
         )
     }
 
@@ -234,7 +236,8 @@ struct LibraryView: View {
             replacingItemID: nil,
             title: uniqueTitle(item.isBuiltIn ? "\(item.title) Custom" : "\(item.title) Copy"),
             definition: definition,
-            originLabel: origin
+            originLabel: origin,
+            honorReduceMotion: model.state.preferences.honorReduceMotion
         )
     }
 
@@ -384,10 +387,13 @@ private struct WallpaperInspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            WallpaperArtwork(item: item)
-                .aspectRatio(16 / 10, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .overlay { RoundedRectangle(cornerRadius: 14).stroke(MotionpaperStyle.border) }
+            WallpaperArtwork(
+                item: item,
+                honorReduceMotion: model.state.preferences.honorReduceMotion
+            )
+            .aspectRatio(16 / 10, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
+            .overlay { RoundedRectangle(cornerRadius: 14).stroke(MotionpaperStyle.border) }
             VStack(alignment: .leading, spacing: 6) {
                 Text(item.title).font(.title2.bold())
                 if let metadata = item.metadata {

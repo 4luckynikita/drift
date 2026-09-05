@@ -8,6 +8,7 @@ struct GradientEditorConfiguration: Identifiable {
     let title: String
     let definition: ProceduralGradientDefinition
     let originLabel: String
+    let honorReduceMotion: Bool
 
     var isEditing: Bool { replacingItemID != nil }
 }
@@ -17,6 +18,7 @@ struct GradientEditorView: View {
     let onSave: (_ title: String, _ definition: ProceduralGradientDefinition, _ apply: Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var title: String
     @State private var draft: ProceduralGradientDefinition
     @State private var previewIsPaused = false
@@ -38,6 +40,10 @@ struct GradientEditorView: View {
         !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !draft.fields.isEmpty
             && invalidColorInputIDs.isEmpty
+    }
+
+    private var reduceMotionIsActive: Bool {
+        configuration.honorReduceMotion && reduceMotion
     }
 
     var body: some View {
@@ -91,6 +97,7 @@ struct GradientEditorView: View {
                 GradientArtwork(
                     definition: draft,
                     isPaused: previewIsPaused,
+                    honorReduceMotion: configuration.honorReduceMotion,
                     playbackRate: 1
                 )
                 .aspectRatio(16 / 9, contentMode: .fit)
@@ -101,21 +108,31 @@ struct GradientEditorView: View {
                 }
                 .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
 
-                Button {
-                    previewIsPaused.toggle()
-                } label: {
-                    Label(
-                        previewIsPaused ? "Play Preview" : "Pause Preview",
-                        systemImage: previewIsPaused ? "play.fill" : "pause.fill"
-                    )
-                    .labelStyle(.iconOnly)
-                    .frame(width: 28, height: 28)
+                if reduceMotionIsActive {
+                    Label("Reduce Motion active", systemImage: "figure.walk.motion")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 11)
+                        .frame(height: 34)
+                        .background(.black.opacity(0.62), in: Capsule())
+                        .padding(12)
+                        .help("Preview is frozen because Honor Reduce Motion is enabled in Playback")
+                } else {
+                    Button {
+                        previewIsPaused.toggle()
+                    } label: {
+                        Label(
+                            previewIsPaused ? "Play Preview" : "Pause Preview",
+                            systemImage: previewIsPaused ? "play.fill" : "pause.fill"
+                        )
+                        .labelStyle(.iconOnly)
+                        .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.black.opacity(0.62))
+                    .clipShape(Circle())
+                    .padding(12)
+                    .help(previewIsPaused ? "Play preview" : "Pause preview")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.black.opacity(0.62))
-                .clipShape(Circle())
-                .padding(12)
-                .help(previewIsPaused ? "Play preview" : "Pause preview")
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -477,6 +494,7 @@ private struct ValueSlider: View {
             }
             Slider(value: $value, in: range, step: step)
                 .tint(MotionpaperStyle.accent)
+                .accessibilityLabel(title)
                 .accessibilityValue(formattedValue(value))
         }
     }

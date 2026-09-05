@@ -408,8 +408,8 @@ struct LockScreenView: View {
                 if screenSaverManager.isSynchronizing {
                     ProgressView()
                         .controlSize(.small)
-                        .accessibilityLabel("Preparing screen saver video")
-                    Text("Preparing video…")
+                        .accessibilityLabel("Preparing screen saver media")
+                    Text("Preparing media…")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

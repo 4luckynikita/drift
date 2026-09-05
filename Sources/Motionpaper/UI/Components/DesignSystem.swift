@@ -51,6 +51,7 @@ struct GlassPanel<Content: View>: View {
 struct GradientArtwork: NSViewRepresentable {
     let definition: ProceduralGradientDefinition
     var isPaused = false
+    var honorReduceMotion = true
     var playbackRate = 1.0
     var scaleMode: WallpaperScaleMode = .fill
     var focalPoint: NormalizedPoint = .center
@@ -77,7 +78,7 @@ struct GradientArtwork: NSViewRepresentable {
 
     func updateNSView(_ view: WallpaperRenderView, context: Context) {
         let repaired = definition.repaired()
-        let isActive = !isPaused && !reduceMotion
+        let isActive = !isPaused && !(honorReduceMotion && reduceMotion)
         view.performConfigurationUpdates {
             if context.coordinator.definition != repaired {
                 view.renderSource = .procedural(repaired)
@@ -190,6 +191,7 @@ private final class VideoThumbnailRenderView: NSView {
 struct WallpaperArtwork: View {
     let item: WallpaperItem
     var isPaused = false
+    var honorReduceMotion = true
     var scaleMode: WallpaperScaleMode = .fill
     var focalPoint: NormalizedPoint = .center
     var zoom = 1.0
@@ -204,6 +206,7 @@ struct WallpaperArtwork: View {
                 GradientArtwork(
                     definition: scene.definition,
                     isPaused: isPaused,
+                    honorReduceMotion: honorReduceMotion,
                     scaleMode: scaleMode,
                     focalPoint: focalPoint,
                     zoom: zoom,
@@ -214,6 +217,7 @@ struct WallpaperArtwork: View {
                 GradientArtwork(
                     definition: definition,
                     isPaused: isPaused,
+                    honorReduceMotion: honorReduceMotion,
                     scaleMode: scaleMode,
                     focalPoint: focalPoint,
                     zoom: zoom,
@@ -233,6 +237,7 @@ struct WallpaperArtwork: View {
                     GradientArtwork(
                         definition: ProceduralScene.aurora.definition,
                         isPaused: true,
+                        honorReduceMotion: honorReduceMotion,
                         scaleMode: scaleMode,
                         focalPoint: focalPoint,
                         zoom: zoom,
