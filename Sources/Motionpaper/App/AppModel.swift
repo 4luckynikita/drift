@@ -70,6 +70,8 @@ final class AppModel: ObservableObject {
     private var persistenceIsReadOnly = false
     private var importQueue: [ImportRequest] = []
     private var bookmarkRefreshTask: Task<Void, Never>?
+    private var lockScreenSynchronizationTask: Task<Void, Never>?
+    private var lockScreenSynchronizationToken: UUID?
     private var pendingNativeLockWallpaper: WallpaperItem?
     private var nativeLockSynchronizationTask: Task<Void, Never>?
     private var nativeLockUserTask: Task<Void, Never>?
@@ -120,7 +122,8 @@ final class AppModel: ObservableObject {
     var currentWallpaper: WallpaperItem? { state.wallpaper(id: state.globalAssignment.wallpaperID) }
     var isFirstLaunch: Bool { !state.didCompleteOnboarding }
     var hasNativeLockScreenWork: Bool {
-        nativeLockScreenManager.isWorking
+        lockScreenSynchronizationTask != nil
+            || nativeLockScreenManager.isWorking
             || nativeLockSynchronizationTask != nil
             || nativeLockUserTask != nil
             || pendingNativeLockWallpaper != nil
@@ -134,15 +137,20 @@ final class AppModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             let status = await self.nativeLockScreenManager.refreshStatusAndWait()
-            guard status.state == .active, status.wallpaperStoreSelectsAsset else { return }
-            self.synchronizeNativeLockScreenIfActive()
+            if status.state == .active, status.wallpaperStoreSelectsAsset {
+                self.synchronizeNativeLockScreenIfActive()
+                // Let the user-facing native request enter the shared encoder
+                // queue before the optional compatibility companion follows.
+                await Task.yield()
+            }
+            self.synchronizeLockScreenIfInstalled()
         }
-        synchronizeLockScreenIfInstalled()
     }
 
     func stop() {
         bookmarkRefreshTask?.cancel()
         bookmarkRefreshTask = nil
+        cancelLockScreenSynchronization()
         pendingNativeLockWallpaper = nil
         nativeLockSynchronizationTask?.cancel()
         nativeLockUserTask?.cancel()
@@ -150,6 +158,7 @@ final class AppModel: ObservableObject {
     }
 
     func prepareForTermination() async -> Bool {
+        cancelLockScreenSynchronization()
         pendingNativeLockWallpaper = nil
         nativeLockSynchronizationTask?.cancel()
         nativeLockUserTask?.cancel()
@@ -162,7 +171,7 @@ final class AppModel: ObservableObject {
             kind: .warning,
             title: "Motionpaper is still protecting wallpaper data",
             message:
-                "Quit was canceled because the native Lock Screen operation has not reached a safe stopping point. Try again after it finishes."
+                "Quit was canceled because a Lock Screen operation has not reached a safe stopping point. Try again after it finishes."
         )
         return false
     }
@@ -230,8 +239,8 @@ final class AppModel: ObservableObject {
         state.didCompleteOnboarding = true
         persistAndApply()
         if updatesAllDisplays {
-            synchronizeLockScreenIfInstalled()
             synchronizeNativeLockScreenIfActive()
+            synchronizeLockScreenIfInstalled()
         }
     }
 
@@ -254,12 +263,24 @@ final class AppModel: ObservableObject {
     }
 
     func setLinkDisplays(_ linked: Bool) {
+        guard state.preferences.linkDisplays != linked else { return }
+        if !linked {
+            // Framing remains per-display while linked, but every display should
+            // begin an unlinked session with the wallpaper the user was just
+            // seeing instead of reviving a stale historical selection.
+            let knownDisplayIDs = Set(state.displayAssignments.keys).union(displays.map(\.id))
+            for displayID in knownDisplayIDs {
+                var assignment = state.displayAssignments[displayID] ?? state.globalAssignment
+                assignment.wallpaperID = state.globalAssignment.wallpaperID
+                state.displayAssignments[displayID] = assignment
+            }
+        }
         state.preferences.linkDisplays = linked
         persistAndApply()
     }
 
     func setScaleMode(_ mode: WallpaperScaleMode, displayID: String? = nil) {
-        if let displayID, !state.preferences.linkDisplays {
+        if let displayID {
             var assignment = state.displayAssignments[displayID] ?? state.globalAssignment
             assignment.scaleMode = mode
             state.displayAssignments[displayID] = assignment
@@ -274,12 +295,38 @@ final class AppModel: ObservableObject {
         displayID: String? = nil,
         persistChange: Bool = true
     ) {
-        if let displayID, !state.preferences.linkDisplays {
+        if let displayID {
             var assignment = state.displayAssignments[displayID] ?? state.globalAssignment
             assignment.focalPoint = point
             state.displayAssignments[displayID] = assignment
         } else {
             state.globalAssignment.focalPoint = point
+        }
+        if persistChange {
+            persistAndUpdate(reconfigureWindows: true)
+        } else {
+            coordinator.update(state: state, reconfigureWindows: true)
+        }
+    }
+
+    func setZoom(
+        _ zoom: Double,
+        displayID: String? = nil,
+        persistChange: Bool = true
+    ) {
+        let repairedZoom = min(
+            max(
+                zoom.isFinite ? zoom : 1,
+                DisplayAssignment.zoomRange.lowerBound
+            ),
+            DisplayAssignment.zoomRange.upperBound
+        )
+        if let displayID {
+            var assignment = state.displayAssignments[displayID] ?? state.globalAssignment
+            assignment.zoom = repairedZoom
+            state.displayAssignments[displayID] = assignment
+        } else {
+            state.globalAssignment.zoom = repairedZoom
         }
         if persistChange {
             persistAndUpdate(reconfigureWindows: true)
@@ -333,13 +380,57 @@ final class AppModel: ObservableObject {
 
     func rename(_ item: WallpaperItem, to title: String) {
         guard let index = state.importedWallpapers.firstIndex(where: { $0.id == item.id }) else { return }
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = normalizedWallpaperTitle(title, fallback: "")
         guard !trimmed.isEmpty else { return }
         state.importedWallpapers[index].title = trimmed
         persist()
         if state.globalAssignment.wallpaperID == item.id {
             synchronizeNativeLockScreenIfActive()
         }
+    }
+
+    @discardableResult
+    func saveGradient(
+        replacing itemID: UUID? = nil,
+        title: String,
+        definition: ProceduralGradientDefinition,
+        andApply: Bool
+    ) -> WallpaperItem {
+        let repairedDefinition = definition.repaired()
+        let fallbackTitle = itemID == nil ? "Untitled Gradient" : "Custom Gradient"
+        let normalizedTitle = normalizedWallpaperTitle(title, fallback: fallbackTitle)
+        let savedItem: WallpaperItem
+
+        if let itemID,
+            let index = state.importedWallpapers.firstIndex(where: { $0.id == itemID }),
+            case .customGradient = state.importedWallpapers[index].source
+        {
+            state.importedWallpapers[index].title = normalizedTitle
+            state.importedWallpapers[index].source = .customGradient(repairedDefinition)
+            state.importedWallpapers[index].metadata = nil
+            savedItem = state.importedWallpapers[index]
+            coordinator.invalidateSource(id: savedItem.id)
+        } else {
+            savedItem = WallpaperItem(
+                title: normalizedTitle,
+                source: .customGradient(repairedDefinition)
+            )
+            state.importedWallpapers.insert(savedItem, at: 0)
+        }
+
+        selectedWallpaperID = savedItem.id
+        if andApply {
+            setWallpaper(savedItem)
+        } else if isWallpaperAssigned(savedItem.id) {
+            persistAndApply()
+            if state.globalAssignment.wallpaperID == savedItem.id {
+                synchronizeNativeLockScreenIfActive()
+                synchronizeLockScreenIfInstalled()
+            }
+        } else {
+            persist()
+        }
+        return savedItem
     }
 
     func remove(_ item: WallpaperItem) {
@@ -350,7 +441,10 @@ final class AppModel: ObservableObject {
             state.globalAssignment.wallpaperID = WallpaperItem.auroraID
         }
         state.displayAssignments = state.displayAssignments.mapValues { assignment in
-            assignment.wallpaperID == item.id ? state.globalAssignment : assignment
+            guard assignment.wallpaperID == item.id else { return assignment }
+            var repaired = assignment
+            repaired.wallpaperID = state.globalAssignment.wallpaperID
+            return repaired
         }
         if removedItemWasSelected {
             selectedWallpaperID = state.globalAssignment.wallpaperID
@@ -358,8 +452,8 @@ final class AppModel: ObservableObject {
         coordinator.invalidateSource(id: item.id)
         ThumbnailService.shared.evict(item.id)
         persistAndApply()
-        synchronizeLockScreenIfInstalled()
         synchronizeNativeLockScreenIfActive()
+        synchronizeLockScreenIfInstalled()
     }
 
     func reveal(_ item: WallpaperItem) {
@@ -370,7 +464,7 @@ final class AppModel: ObservableObject {
     }
 
     func locate(_ item: WallpaperItem) {
-        guard !item.isBuiltIn,
+        guard case .video = item.source,
             state.importedWallpapers.contains(where: { $0.id == item.id })
         else { return }
         let panel = NSOpenPanel()
@@ -393,8 +487,8 @@ final class AppModel: ObservableObject {
                 coordinator.invalidateSource(id: item.id)
                 ThumbnailService.shared.evict(item.id)
                 persistAndApply()
-                synchronizeLockScreenIfInstalled()
                 synchronizeNativeLockScreenIfActive()
+                synchronizeLockScreenIfInstalled()
             } catch {
                 notice = AppNotice(kind: .error, title: "That file cannot be used", message: error.localizedDescription)
             }
@@ -402,9 +496,11 @@ final class AppModel: ObservableObject {
     }
 
     func assignment(for displayID: String) -> DisplayAssignment {
-        state.preferences.linkDisplays
-            ? state.globalAssignment
-            : state.displayAssignments[displayID] ?? state.globalAssignment
+        var assignment = state.displayAssignments[displayID] ?? state.globalAssignment
+        if state.preferences.linkDisplays {
+            assignment.wallpaperID = state.globalAssignment.wallpaperID
+        }
+        return assignment
     }
 
     func isWallpaperAvailable(_ item: WallpaperItem) -> Bool {
@@ -433,25 +529,7 @@ final class AppModel: ObservableObject {
                 )
                 return
             }
-            let item = currentWallpaper
-            Task {
-                do {
-                    guard try await lockScreenManager.synchronize(item: item) else { return }
-                    notice = AppNotice(
-                        kind: .info,
-                        title: "Companion installed",
-                        message:
-                            "Select Motionpaper in Wallpaper settings, then use Start Selected Screen Saver for a deterministic test. Control–Command–Q may bypass the companion and show Tahoe's current system wallpaper instead. The legacy companion's presentation during authentication and lid wake remains unverified."
-                    )
-                } catch {
-                    notice = AppNotice(
-                        kind: .warning,
-                        title: "Companion installed with fallback",
-                        message:
-                            "The screen saver is installed, but its video could not be staged. It will show the built-in animation. \(error.localizedDescription)"
-                    )
-                }
-            }
+            synchronizeLockScreenIfInstalled(reportsInstallationResult: true)
         } catch {
             notice = AppNotice(kind: .error, title: "Installation failed", message: error.localizedDescription)
         }
@@ -473,6 +551,7 @@ final class AppModel: ObservableObject {
 
     func uninstallLockScreenCompanion() {
         do {
+            cancelLockScreenSynchronization()
             try lockScreenManager.uninstall()
             notice = AppNotice(
                 kind: .info,
@@ -595,6 +674,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func isWallpaperAssigned(_ id: UUID) -> Bool {
+        guard state.didCompleteOnboarding else { return false }
+        if state.globalAssignment.wallpaperID == id { return true }
+        return !state.preferences.linkDisplays
+            && state.displayAssignments.values.contains { $0.wallpaperID == id }
+    }
+
+    private func normalizedWallpaperTitle(
+        _ title: String,
+        fallback: String = "Wallpaper"
+    ) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidate = trimmed.isEmpty ? fallback : trimmed
+        return String(candidate.prefix(120))
+    }
+
     private func launchAtLoginApprovalNotice() -> AppNotice {
         AppNotice(
             kind: .warning,
@@ -683,20 +778,60 @@ final class AppModel: ObservableObject {
         coordinator.update(state: state, reconfigureWindows: reconfigureWindows)
     }
 
-    private func synchronizeLockScreenIfInstalled() {
+    private func synchronizeLockScreenIfInstalled(
+        reportsInstallationResult: Bool = false
+    ) {
+        cancelLockScreenSynchronization()
         guard !persistenceIsReadOnly, lockScreenManager.isInstalled else { return }
         let item = currentWallpaper
-        Task {
+        let token = UUID()
+        lockScreenSynchronizationToken = token
+        lockScreenSynchronizationTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.lockScreenSynchronizationToken == token {
+                    self.lockScreenSynchronizationTask = nil
+                    self.lockScreenSynchronizationToken = nil
+                }
+            }
             do {
-                guard try await lockScreenManager.synchronize(item: item) else { return }
+                guard try await self.lockScreenManager.synchronize(item: item),
+                    !Task.isCancelled,
+                    self.lockScreenSynchronizationToken == token
+                else { return }
+                if reportsInstallationResult {
+                    self.notice = AppNotice(
+                        kind: .info,
+                        title: "Companion installed",
+                        message:
+                            "Select Motionpaper in Wallpaper settings, then use Start Selected Screen Saver for a deterministic test. Control–Command–Q may bypass the companion and show Tahoe's current system wallpaper instead. The legacy companion's presentation during authentication and lid wake remains unverified."
+                    )
+                }
+            } catch is CancellationError {
+                return
             } catch {
-                notice = AppNotice(
-                    kind: .warning,
-                    title: "Lock Screen copy is out of date",
-                    message: error.localizedDescription
-                )
+                guard self.lockScreenSynchronizationToken == token else { return }
+                if reportsInstallationResult {
+                    self.notice = AppNotice(
+                        kind: .warning,
+                        title: "Companion installed with fallback",
+                        message:
+                            "The screen saver is installed, but its video could not be staged. It will show the built-in animation. \(error.localizedDescription)"
+                    )
+                } else {
+                    self.notice = AppNotice(
+                        kind: .warning,
+                        title: "Lock Screen copy is out of date",
+                        message: error.localizedDescription
+                    )
+                }
             }
         }
+    }
+
+    private func cancelLockScreenSynchronization() {
+        lockScreenSynchronizationTask?.cancel()
+        lockScreenManager.cancelSynchronization()
     }
 
     private func synchronizeNativeLockScreenIfActive() {

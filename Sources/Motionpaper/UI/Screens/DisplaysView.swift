@@ -9,7 +9,7 @@ struct DisplaysView: View {
             VStack(alignment: .leading, spacing: 22) {
                 SectionHeader(
                     title: "Displays",
-                    subtitle: "Every display renders its own crop from a shared playback clock."
+                    subtitle: "Link wallpaper selection while keeping framing independent on every screen."
                 )
 
                 GlassPanel {
@@ -25,8 +25,10 @@ struct DisplaysView: View {
                         ) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Same wallpaper on every display").font(.headline)
-                                Text("Playback is synchronized, while each screen keeps an independent crop.")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(
+                                    "Playback and selection stay synchronized; crop, focus, and zoom remain per display."
+                                )
+                                .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         .toggleStyle(.switch)
@@ -109,6 +111,7 @@ private struct DisplayDiagram: View {
 private struct DisplayCard: View {
     let display: DisplaySnapshot
     @ObservedObject var model: AppModel
+    @State private var zoomPersistenceTask: Task<Void, Never>?
 
     private var assignment: DisplayAssignment { model.assignment(for: display.id) }
     private var selected: WallpaperItem { model.item(for: display.id) ?? WallpaperItem.builtIns[0] }
@@ -116,11 +119,18 @@ private struct DisplayCard: View {
     var body: some View {
         GlassPanel {
             HStack(alignment: .top, spacing: 20) {
-                WallpaperArtwork(item: selected, isPaused: true)
-                    .aspectRatio(display.frame.width / max(display.frame.height, 1), contentMode: .fit)
-                    .frame(width: 250, height: 160)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).stroke(MotionpaperStyle.border) }
+                WallpaperArtwork(
+                    item: selected,
+                    isPaused: true,
+                    scaleMode: assignment.scaleMode,
+                    focalPoint: assignment.focalPoint,
+                    zoom: assignment.zoom,
+                    fitBackgroundHex: assignment.fitBackgroundHex
+                )
+                .aspectRatio(display.frame.width / max(display.frame.height, 1), contentMode: .fit)
+                .frame(width: 250, height: 160)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(MotionpaperStyle.border) }
 
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
@@ -180,10 +190,84 @@ private struct DisplayCard: View {
                         )
                         .frame(height: 42)
                     }
+
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Scene zoom").font(.caption.weight(.semibold))
+                                Text("Magnifies around the focal point on this display only.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("\(Int((assignment.zoom * 100).rounded()))%")
+                                .font(.caption.monospacedDigit().weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Button("Reset") {
+                                resetZoom()
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(abs(assignment.zoom - 1) < 0.001)
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { assignment.zoom },
+                                set: { updateZoom($0) }
+                            ),
+                            in: DisplayAssignment.zoomRange,
+                            step: 0.01,
+                            onEditingChanged: { editing in
+                                if !editing { commitZoom() }
+                            }
+                        )
+                        .tint(MotionpaperStyle.accent)
+                        .accessibilityLabel("Scene zoom for \(display.name)")
+                        .accessibilityValue("\(Int((assignment.zoom * 100).rounded())) percent")
+                    }
                 }
             }
             .padding(18)
         }
+        .onDisappear { commitPendingZoom() }
+    }
+
+    private func updateZoom(_ zoom: Double) {
+        model.setZoom(zoom, displayID: display.id, persistChange: false)
+        zoomPersistenceTask?.cancel()
+        zoomPersistenceTask = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 300_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            zoomPersistenceTask = nil
+            persistCurrentZoom()
+        }
+    }
+
+    private func commitZoom() {
+        zoomPersistenceTask?.cancel()
+        zoomPersistenceTask = nil
+        persistCurrentZoom()
+    }
+
+    private func commitPendingZoom() {
+        guard zoomPersistenceTask != nil else { return }
+        commitZoom()
+    }
+
+    private func resetZoom() {
+        zoomPersistenceTask?.cancel()
+        zoomPersistenceTask = nil
+        model.setZoom(1, displayID: display.id)
+    }
+
+    private func persistCurrentZoom() {
+        model.setZoom(
+            model.assignment(for: display.id).zoom,
+            displayID: display.id
+        )
     }
 }
 

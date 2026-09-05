@@ -1,5 +1,6 @@
 import AppKit
 import MotionpaperCore
+import QuartzCore
 import SwiftUI
 
 enum MotionpaperStyle {
@@ -44,105 +45,144 @@ struct GlassPanel<Content: View>: View {
     }
 }
 
-struct SceneArtwork: View {
-    let scene: ProceduralScene
+/// Embeds the same Metal/Core Image renderer used by desktop wallpaper windows.
+/// This keeps cards, inspectors, and the gradient editor pixel-identical to the
+/// saved wallpaper instead of maintaining a second SwiftUI approximation.
+struct GradientArtwork: NSViewRepresentable {
+    let definition: ProceduralGradientDefinition
     var isPaused = false
+    var playbackRate = 1.0
+    var scaleMode: WallpaperScaleMode = .fill
+    var focalPoint: NormalizedPoint = .center
+    var zoom = 1.0
+    var fitBackgroundHex = "090A12"
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var body: some View {
-        Group {
-            if isPaused || reduceMotion {
-                canvas(time: 0)
-            } else {
-                TimelineView(.animation(minimumInterval: 1 / 45)) { timeline in
-                    canvas(time: timeline.date.timeIntervalSinceReferenceDate)
-                }
+    final class Coordinator {
+        var definition: ProceduralGradientDefinition?
+        var isActive: Bool?
+        var playbackRate: Double?
+        var scaleMode: WallpaperScaleMode?
+        var focalPoint: NormalizedPoint?
+        var zoom: Double?
+        var fitBackgroundHex: String?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> WallpaperRenderView {
+        WallpaperRenderView(frame: .zero, maximumFramesPerSecond: 45)
+    }
+
+    func updateNSView(_ view: WallpaperRenderView, context: Context) {
+        let repaired = definition.repaired()
+        let isActive = !isPaused && !reduceMotion
+        view.performConfigurationUpdates {
+            if context.coordinator.definition != repaired {
+                view.renderSource = .procedural(repaired)
+                context.coordinator.definition = repaired
+            }
+            if context.coordinator.scaleMode != scaleMode {
+                view.scaleMode = scaleMode
+                context.coordinator.scaleMode = scaleMode
+            }
+            if context.coordinator.focalPoint != focalPoint {
+                view.focalPoint = focalPoint
+                context.coordinator.focalPoint = focalPoint
+            }
+            if context.coordinator.zoom != zoom {
+                view.zoom = zoom
+                context.coordinator.zoom = zoom
+            }
+            if context.coordinator.fitBackgroundHex != fitBackgroundHex {
+                view.fitBackgroundHex = fitBackgroundHex
+                context.coordinator.fitBackgroundHex = fitBackgroundHex
             }
         }
-        .overlay {
-            LinearGradient(colors: [.clear, .black.opacity(0.16)], startPoint: .top, endPoint: .bottom)
+        if context.coordinator.isActive != isActive
+            || context.coordinator.playbackRate != playbackRate
+        {
+            view.setAnimation(
+                active: isActive,
+                frameRateLimit: 45,
+                playbackRate: playbackRate,
+                hostTime: CACurrentMediaTime()
+            )
+            context.coordinator.isActive = isActive
+            context.coordinator.playbackRate = playbackRate
         }
-        .accessibilityLabel("\(scene.name) animated wallpaper preview")
     }
 
-    private func canvas(time: Double) -> some View {
-        Canvas(opaque: true, colorMode: .extendedLinear, rendersAsynchronously: true) { context, size in
-            SceneArtworkRenderer.draw(
-                in: &context,
-                size: size,
-                time: time,
-                palette: scene.swiftUIPalette
-            )
-        }
+    static func dismantleNSView(_ view: WallpaperRenderView, coordinator: Coordinator) {
+        view.setAnimation(
+            active: false,
+            frameRateLimit: 1,
+            playbackRate: coordinator.playbackRate ?? 1,
+            hostTime: CACurrentMediaTime()
+        )
     }
 }
 
-private struct ScenePalette {
-    let background: Color
-    let glows: [Color]
+/// Applies the production crop plan to a video's decoded poster frame. The
+/// preview remains still, but its fit/fill, focal point, zoom, and letterbox
+/// color match what the live pixel-buffer renderer will do on that display.
+private struct VideoThumbnailArtwork: NSViewRepresentable {
+    let image: NSImage
+    let scaleMode: WallpaperScaleMode
+    let focalPoint: NormalizedPoint
+    let zoom: Double
+    let fitBackgroundHex: String
+
+    func makeNSView(context: Context) -> VideoThumbnailRenderView {
+        VideoThumbnailRenderView()
+    }
+
+    func updateNSView(_ view: VideoThumbnailRenderView, context: Context) {
+        view.image = image
+        view.scaleMode = scaleMode
+        view.focalPoint = focalPoint
+        view.zoom = zoom
+        view.fitBackgroundHex = fitBackgroundHex
+        view.needsDisplay = true
+    }
 }
 
-private enum SceneArtworkRenderer {
-    static func draw(
-        in context: inout GraphicsContext,
-        size: CGSize,
-        time: Double,
-        palette: ScenePalette
-    ) {
-        let bounds = Path(CGRect(origin: .zero, size: size))
-        drawBackground(in: &context, bounds: bounds, size: size, color: palette.background)
+private final class VideoThumbnailRenderView: NSView {
+    var image: NSImage?
+    var scaleMode: WallpaperScaleMode = .fill
+    var focalPoint: NormalizedPoint = .center
+    var zoom = 1.0
+    var fitBackgroundHex = "090A12"
 
-        for (index, color) in palette.glows.enumerated() {
-            drawGlow(
-                in: &context,
-                bounds: bounds,
-                size: size,
-                time: time,
-                index: index,
-                color: color
-            )
-        }
-    }
+    override var isFlipped: Bool { true }
 
-    private static func drawBackground(
-        in context: inout GraphicsContext,
-        bounds: Path,
-        size: CGSize,
-        color: Color
-    ) {
-        let gradient = Gradient(colors: [color, color.opacity(0.86), .black])
-        let endPoint = CGPoint(x: size.width, y: size.height)
-        context.fill(
-            bounds,
-            with: .linearGradient(gradient, startPoint: .zero, endPoint: endPoint)
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(motionpaperHex: fitBackgroundHex).setFill()
+        bounds.fill()
+        guard let image, image.size.width > 0, image.size.height > 0 else { return }
+
+        let plan = AspectGeometry.plan(
+            sourceSize: image.size,
+            viewportSize: bounds.size,
+            mode: scaleMode,
+            focalPoint: focalPoint,
+            zoom: zoom
         )
-    }
+        guard plan.sourceRect.width > 0, plan.sourceRect.height > 0,
+            plan.destinationRect.width > 0, plan.destinationRect.height > 0
+        else { return }
 
-    private static func drawGlow(
-        in context: inout GraphicsContext,
-        bounds: Path,
-        size: CGSize,
-        time: Double,
-        index: Int,
-        color: Color
-    ) {
-        let offset = Double(index)
-        let phase = time * (0.08 + offset * 0.013) + offset * 2.2
-        let center = CGPoint(
-            x: size.width * (0.5 + 0.42 * sin(phase * 1.11 + offset)),
-            y: size.height * (0.5 + 0.44 * cos(phase * 0.87 + offset))
-        )
-        let radius = max(size.width, size.height) * (0.68 + offset * 0.10)
-        let gradient = Gradient(colors: [color, color.opacity(0)])
-        context.fill(
-            bounds,
-            with: .radialGradient(
-                gradient,
-                center: center,
-                startRadius: 0,
-                endRadius: radius
-            )
+        NSGraphicsContext.current?.imageInterpolation = .high
+        // NSImage's source rectangle remains bottom-left based even when the
+        // destination view is flipped, matching the Core Image runtime plan.
+        image.draw(
+            in: plan.destinationRect,
+            from: plan.sourceRect,
+            operation: .sourceOver,
+            fraction: 1,
+            respectFlipped: true,
+            hints: nil
         )
     }
 }
@@ -150,6 +190,10 @@ private enum SceneArtworkRenderer {
 struct WallpaperArtwork: View {
     let item: WallpaperItem
     var isPaused = false
+    var scaleMode: WallpaperScaleMode = .fill
+    var focalPoint: NormalizedPoint = .center
+    var zoom = 1.0
+    var fitBackgroundHex = "090A12"
     @State private var thumbnail: NSImage?
     @State private var thumbnailLoadCompleted = false
 
@@ -157,26 +201,55 @@ struct WallpaperArtwork: View {
         ZStack {
             switch item.source {
             case .procedural(let scene):
-                SceneArtwork(scene: scene, isPaused: isPaused)
+                GradientArtwork(
+                    definition: scene.definition,
+                    isPaused: isPaused,
+                    scaleMode: scaleMode,
+                    focalPoint: focalPoint,
+                    zoom: zoom,
+                    fitBackgroundHex: fitBackgroundHex
+                )
+                .accessibilityLabel("\(scene.name) animated wallpaper preview")
+            case .customGradient(let definition):
+                GradientArtwork(
+                    definition: definition,
+                    isPaused: isPaused,
+                    scaleMode: scaleMode,
+                    focalPoint: focalPoint,
+                    zoom: zoom,
+                    fitBackgroundHex: fitBackgroundHex
+                )
+                .accessibilityLabel("\(item.title) animated wallpaper preview")
             case .video:
                 if let thumbnail {
-                    Image(nsImage: thumbnail)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    VideoThumbnailArtwork(
+                        image: thumbnail,
+                        scaleMode: scaleMode,
+                        focalPoint: focalPoint,
+                        zoom: zoom,
+                        fitBackgroundHex: fitBackgroundHex
+                    )
                 } else {
-                    SceneArtwork(scene: .aurora, isPaused: true)
-                        .overlay {
-                            if thumbnailLoadCompleted {
-                                Image(systemName: "video.slash.fill")
-                                    .font(.title2)
-                                    .foregroundStyle(.white.opacity(0.72))
-                                    .accessibilityLabel("Video preview unavailable")
-                            } else {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .accessibilityLabel("Loading video preview")
-                            }
+                    GradientArtwork(
+                        definition: ProceduralScene.aurora.definition,
+                        isPaused: true,
+                        scaleMode: scaleMode,
+                        focalPoint: focalPoint,
+                        zoom: zoom,
+                        fitBackgroundHex: fitBackgroundHex
+                    )
+                    .overlay {
+                        if thumbnailLoadCompleted {
+                            Image(systemName: "video.slash.fill")
+                                .font(.title2)
+                                .foregroundStyle(.white.opacity(0.72))
+                                .accessibilityLabel("Video preview unavailable")
+                        } else {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityLabel("Loading video preview")
                         }
+                    }
                 }
             }
         }
@@ -194,6 +267,19 @@ struct WallpaperArtwork: View {
                 thumbnailLoadCompleted = false
             }
         }
+    }
+}
+
+private extension NSColor {
+    convenience init(motionpaperHex hex: String) {
+        let candidate = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = candidate.count == 6 ? UInt64(candidate, radix: 16) ?? 0x090A12 : 0x090A12
+        self.init(
+            srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: 1
+        )
     }
 }
 
@@ -253,40 +339,6 @@ struct FeatureLabel: View {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-}
-
-extension ProceduralScene {
-    fileprivate var swiftUIPalette: ScenePalette {
-        switch self {
-        case .aurora:
-            return ScenePalette(
-                background: Color(red: 0.025, green: 0.028, blue: 0.09),
-                glows: [
-                    Color(red: 0.48, green: 0.22, blue: 1.0).opacity(0.84),
-                    Color(red: 0.08, green: 0.58, blue: 1.0).opacity(0.68),
-                    Color(red: 1.0, green: 0.28, blue: 0.42).opacity(0.52),
-                ]
-            )
-        case .horizon:
-            return ScenePalette(
-                background: Color(red: 0.06, green: 0.02, blue: 0.07),
-                glows: [
-                    Color(red: 1.0, green: 0.22, blue: 0.14).opacity(0.78),
-                    Color(red: 1.0, green: 0.68, blue: 0.14).opacity(0.62),
-                    Color(red: 0.52, green: 0.17, blue: 0.92).opacity(0.55),
-                ]
-            )
-        case .tide:
-            return ScenePalette(
-                background: Color(red: 0.008, green: 0.024, blue: 0.06),
-                glows: [
-                    Color(red: 0.02, green: 0.48, blue: 0.74).opacity(0.70),
-                    Color(red: 0.22, green: 0.82, blue: 0.9).opacity(0.50),
-                    Color(red: 0.30, green: 0.20, blue: 0.82).opacity(0.62),
-                ]
-            )
         }
     }
 }

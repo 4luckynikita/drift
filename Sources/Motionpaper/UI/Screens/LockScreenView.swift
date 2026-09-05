@@ -364,7 +364,7 @@ struct LockScreenView: View {
                 PathDisclosure(
                     symbol: "film",
                     text:
-                        "Stages the active video at ~/Library/Application Support/Motionpaper/Lock Screen/current.mov"
+                        "Stages the selected wallpaper animation at ~/Library/Application Support/Motionpaper/Lock Screen/current.mov"
                 )
                 PathDisclosure(
                     symbol: "hand.raised",
@@ -444,7 +444,7 @@ struct LockScreenView: View {
             InstructionRow(
                 number: 2,
                 text:
-                    "Press Control–Command–Q. Confirm that the selected Motionpaper animation appears behind the authentication UI, leave it running for at least 35 seconds to cross several movie loops, then unlock normally."
+                    "Press Control–Command–Q. Confirm that the selected Motionpaper animation appears behind the authentication UI, leave it running for at least 80 seconds to cross at least two full loops (prepared loops can last up to 40 seconds), then unlock normally."
             )
             InstructionRow(
                 number: 3,

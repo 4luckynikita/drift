@@ -5,6 +5,10 @@ import SwiftUI
 struct LibraryView: View {
     @ObservedObject var model: AppModel
     @State private var dropIsTargeted = false
+    @State private var gradientEditor: GradientEditorConfiguration?
+    @State private var renameTarget: WallpaperItem?
+    @State private var renameText = ""
+    @State private var removalTarget: WallpaperItem?
 
     private let columns = [GridItem(.adaptive(minimum: 210, maximum: 300), spacing: 16)]
 
@@ -22,16 +26,43 @@ struct LibraryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom) {
-                SectionHeader(title: "Library", subtitle: "Built-in scenes and videos that stay entirely on your Mac.")
+                SectionHeader(
+                    title: "Library",
+                    subtitle: "Built-in scenes, custom gradients, and videos that stay entirely on your Mac."
+                )
                 Spacer()
-                Button {
-                    model.importUsingPanel(andApply: false)
-                } label: {
-                    Label("Import Video", systemImage: "plus")
+                HStack(spacing: 10) {
+                    Menu {
+                        Button {
+                            beginNewGradient(from: nil)
+                        } label: {
+                            Label("Blank Canvas", systemImage: "square.fill")
+                        }
+                        Divider()
+                        ForEach(ProceduralScene.allCases) { scene in
+                            Button {
+                                beginNewGradient(from: scene)
+                            } label: {
+                                Label(scene.name, systemImage: "circle.hexagongrid.fill")
+                            }
+                        }
+                    } label: {
+                        Label("New Gradient", systemImage: "paintpalette.fill")
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.bordered)
+                    .fixedSize()
+                    .help("Start blank or use a built-in scene as a preset")
+
+                    Button {
+                        model.importUsingPanel(andApply: false)
+                    } label: {
+                        Label("Import Video", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(MotionpaperStyle.accent)
+                    .keyboardShortcut("i", modifiers: .command)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(MotionpaperStyle.accent)
-                .keyboardShortcut("i", modifiers: .command)
             }
             .padding(.horizontal, 28)
             .padding(.top, 24)
@@ -50,10 +81,12 @@ struct LibraryView: View {
                                 isMissing: !model.isWallpaperAvailable(item),
                                 select: { model.selectedWallpaperID = item.id },
                                 apply: { model.setWallpaper(item) },
-                                rename: { promptForRename(item) },
+                                editGradient: { beginEditingGradient(item) },
+                                duplicateGradient: { beginDuplicatingGradient(item) },
+                                rename: { beginRename(item) },
                                 reveal: { model.reveal(item) },
                                 locate: { model.locate(item) },
-                                remove: { confirmRemoval(item) }
+                                remove: { removalTarget = item }
                             )
                         }
                     }
@@ -87,35 +120,155 @@ struct LibraryView: View {
                 }
 
                 if let selection {
-                    WallpaperInspector(item: selection, model: model)
-                        .frame(minWidth: 255, idealWidth: 285, maxWidth: 320)
+                    WallpaperInspector(
+                        item: selection,
+                        model: model,
+                        editGradient: { beginEditingGradient(selection) },
+                        duplicateGradient: { beginDuplicatingGradient(selection) },
+                        rename: { beginRename(selection) },
+                        remove: { removalTarget = selection }
+                    )
+                    .frame(minWidth: 255, idealWidth: 285, maxWidth: 320)
                 }
+            }
+        }
+        .sheet(item: $gradientEditor) { configuration in
+            GradientEditorView(configuration: configuration) { title, definition, apply in
+                model.saveGradient(
+                    replacing: configuration.replacingItemID,
+                    title: title,
+                    definition: definition,
+                    andApply: apply
+                )
+            }
+        }
+        .alert(
+            "Rename Wallpaper",
+            isPresented: Binding(
+                get: { renameTarget != nil },
+                set: { if !$0 { renameTarget = nil } }
+            )
+        ) {
+            TextField("Wallpaper name", text: $renameText)
+            Button("Cancel", role: .cancel) { renameTarget = nil }
+            Button("Rename") {
+                if let renameTarget { model.rename(renameTarget, to: renameText) }
+                renameTarget = nil
+            }
+            .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: {
+            Text("This changes only the name shown inside Motionpaper.")
+        }
+        .alert(
+            "Remove Wallpaper?",
+            isPresented: Binding(
+                get: { removalTarget != nil },
+                set: { if !$0 { removalTarget = nil } }
+            )
+        ) {
+            Button("Cancel", role: .cancel) { removalTarget = nil }
+            Button("Remove", role: .destructive) {
+                if let removalTarget { model.remove(removalTarget) }
+                removalTarget = nil
+            }
+        } message: {
+            if let removalTarget {
+                Text(removalMessage(for: removalTarget))
             }
         }
     }
 
-    private func promptForRename(_ item: WallpaperItem) {
-        let alert = NSAlert()
-        alert.messageText = "Rename Wallpaper"
-        alert.informativeText = "This changes only its name in Motionpaper—not the source file."
-        alert.addButton(withTitle: "Rename")
-        alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(string: item.title)
-        field.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
-        alert.accessoryView = field
-        if alert.runModal() == .alertFirstButtonReturn {
-            model.rename(item, to: field.stringValue)
+    private func beginNewGradient(from scene: ProceduralScene?) {
+        let definition: ProceduralGradientDefinition
+        let title: String
+        let origin: String
+        if let scene {
+            definition = scene.definition
+            title = uniqueTitle("\(scene.name) Custom")
+            origin = "Starting from the built-in \(scene.name) preset"
+        } else {
+            definition = ProceduralGradientDefinition(
+                background: ProceduralRGBA(red: 0.008, green: 0.010, blue: 0.025, alpha: 1),
+                fields: [
+                    ProceduralGradientField(
+                        color: ProceduralRGBA(red: 0.45, green: 0.30, blue: 1, alpha: 1),
+                        strength: 0.65,
+                        spread: 1
+                    )
+                ],
+                motionSeed: randomMotionSeed(excluding: 0)
+            )
+            title = uniqueTitle("Untitled Gradient")
+            origin = "Clean canvas with one visible, editable color field"
         }
+        gradientEditor = GradientEditorConfiguration(
+            replacingItemID: nil,
+            title: title,
+            definition: definition,
+            originLabel: origin
+        )
     }
 
-    private func confirmRemoval(_ item: WallpaperItem) {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Remove “\(item.title)” from Motionpaper?"
-        alert.informativeText = "The original video will not be deleted."
-        alert.addButton(withTitle: "Remove")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { model.remove(item) }
+    private func beginEditingGradient(_ item: WallpaperItem) {
+        guard case .customGradient(let definition) = item.source else {
+            beginDuplicatingGradient(item)
+            return
+        }
+        gradientEditor = GradientEditorConfiguration(
+            replacingItemID: item.id,
+            title: item.title,
+            definition: definition,
+            originLabel: "Editing a custom gradient from your library"
+        )
+    }
+
+    private func beginDuplicatingGradient(_ item: WallpaperItem) {
+        guard let definition = item.source.proceduralDefinition else { return }
+        let origin: String
+        if item.isBuiltIn {
+            origin = "Customizing the built-in \(item.title) preset"
+        } else {
+            origin = "Creating an independent copy of \(item.title)"
+        }
+        gradientEditor = GradientEditorConfiguration(
+            replacingItemID: nil,
+            title: uniqueTitle(item.isBuiltIn ? "\(item.title) Custom" : "\(item.title) Copy"),
+            definition: definition,
+            originLabel: origin
+        )
+    }
+
+    private func beginRename(_ item: WallpaperItem) {
+        guard !item.isBuiltIn else { return }
+        renameText = item.title
+        renameTarget = item
+    }
+
+    private func uniqueTitle(_ proposed: String) -> String {
+        let existing = Set(model.wallpapers.map { $0.title.lowercased() })
+        guard existing.contains(proposed.lowercased()) else { return proposed }
+        for suffix in 2...999 {
+            let candidate = "\(proposed) \(suffix)"
+            if !existing.contains(candidate.lowercased()) { return candidate }
+        }
+        return "\(proposed) \(UUID().uuidString.prefix(6))"
+    }
+
+    private func randomMotionSeed(excluding current: UInt64) -> UInt64 {
+        var value = UInt64.random(in: 1...UInt64.max)
+        while value == current { value = UInt64.random(in: 1...UInt64.max) }
+        return value
+    }
+
+    private func removalMessage(for item: WallpaperItem) -> String {
+        switch item.source {
+        case .video:
+            return "Remove “\(item.title)” from Motionpaper? The original video file will not be deleted."
+        case .customGradient:
+            return "Remove “\(item.title)” and its custom gradient settings from Motionpaper? This cannot be undone."
+        case .procedural:
+            return "Built-in gradients cannot be removed."
+        }
     }
 }
 
@@ -126,6 +279,8 @@ private struct WallpaperCard: View {
     let isMissing: Bool
     let select: () -> Void
     let apply: () -> Void
+    let editGradient: () -> Void
+    let duplicateGradient: () -> Void
     let rename: () -> Void
     let reveal: () -> Void
     let locate: () -> Void
@@ -153,7 +308,7 @@ private struct WallpaperCard: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).font(.headline).lineLimit(1)
-                Text(item.metadata?.compactDescription ?? (item.isBuiltIn ? "GENERATIVE · BUILT IN" : "VIDEO"))
+                Text(item.libraryKindLabel)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -178,9 +333,17 @@ private struct WallpaperCard: View {
             Button("Set on All Displays", action: apply)
                 .disabled(isMissing)
             if isMissing { Button("Locate…", action: locate) }
+            if item.source.proceduralDefinition != nil {
+                Button(item.isBuiltIn ? "Customize…" : "Edit Gradient…", action: editGradient)
+                if !item.isBuiltIn {
+                    Button("Duplicate Gradient…", action: duplicateGradient)
+                }
+            }
             if !item.isBuiltIn {
                 Button("Rename…", action: rename)
-                Button("Reveal in Finder", action: reveal).disabled(isMissing)
+                if case .video = item.source {
+                    Button("Reveal in Finder", action: reveal).disabled(isMissing)
+                }
                 Divider()
                 Button("Remove from Library", role: .destructive, action: remove)
             }
@@ -202,6 +365,10 @@ private struct WallpaperCard: View {
 private struct WallpaperInspector: View {
     let item: WallpaperItem
     @ObservedObject var model: AppModel
+    let editGradient: () -> Void
+    let duplicateGradient: () -> Void
+    let rename: () -> Void
+    let remove: () -> Void
 
     private var isMissing: Bool {
         !model.isWallpaperAvailable(item)
@@ -229,6 +396,12 @@ private struct WallpaperInspector: View {
                         .font(.caption).foregroundStyle(.tertiary)
                 } else if case .procedural(let scene) = item.source {
                     Text(scene.subtitle).font(.callout).foregroundStyle(.secondary)
+                } else if case .customGradient(let definition) = item.source {
+                    Text(
+                        "\(definition.fields.count) color \(definition.fields.count == 1 ? "field" : "fields") · \(String(format: "%.2f", definition.motionSpeed))× motion"
+                    )
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
                 }
             }
             Button {
@@ -249,15 +422,60 @@ private struct WallpaperInspector: View {
             .controlSize(.large)
             .disabled(isApplied && !isMissing)
 
+            if item.source.proceduralDefinition != nil {
+                Button(action: editGradient) {
+                    Label(
+                        item.isBuiltIn ? "Customize Preset…" : "Edit Gradient…",
+                        systemImage: "slider.horizontal.3"
+                    )
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+
+                if !item.isBuiltIn {
+                    HStack {
+                        Button(action: duplicateGradient) {
+                            Label("Duplicate", systemImage: "plus.square.on.square")
+                        }
+                        Button(action: rename) {
+                            Label("Rename", systemImage: "pencil")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                }
+            }
+
             FeatureLabel(
                 symbol: "rectangle.inset.filled", title: "Independent crop",
                 detail: "Every screen gets its own fill—never one stretched panorama.")
             FeatureLabel(
                 symbol: "speaker.slash", title: "Silent by construction",
-                detail: "Audio tracks are removed before playback begins.")
+                detail: item.source.proceduralDefinition == nil
+                    ? "Audio tracks are removed before playback begins."
+                    : "Generated locally with no media playback or Now Playing entry.")
             Spacer()
+            if !item.isBuiltIn {
+                Button("Remove from Library", role: .destructive, action: remove)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.red)
+            }
         }
         .padding(20)
         .background(Color.black.opacity(0.12))
+    }
+}
+
+private extension WallpaperItem {
+    var libraryKindLabel: String {
+        if let metadata { return metadata.compactDescription }
+        switch source {
+        case .procedural:
+            return "GENERATIVE · BUILT IN"
+        case .customGradient(let definition):
+            let fieldLabel = definition.fields.count == 1 ? "1 FIELD" : "\(definition.fields.count) FIELDS"
+            return "GENERATIVE · CUSTOM · \(fieldLabel)"
+        case .video:
+            return "VIDEO"
+        }
     }
 }

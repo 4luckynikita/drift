@@ -7,7 +7,7 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            SceneArtwork(scene: .aurora)
+            GradientArtwork(definition: ProceduralScene.aurora.definition)
                 .ignoresSafeArea()
             LinearGradient(
                 colors: [.black.opacity(0.08), .black.opacity(0.58), .black.opacity(0.86)],

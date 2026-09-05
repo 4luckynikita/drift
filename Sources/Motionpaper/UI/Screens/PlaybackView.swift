@@ -29,8 +29,8 @@ struct PlaybackView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         HStack {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("Playback speed").font(.headline)
-                                Text("The same clock is shared by every linked display.")
+                                Text("Desktop speed multiplier").font(.headline)
+                                Text("Multiplies video playback and each gradient's saved speed on the desktop.")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -48,6 +48,19 @@ struct PlaybackView: View {
                             }
                             .labelsHidden()
                             .frame(width: 110)
+                        }
+
+                        Divider()
+
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "lock.display")
+                                .foregroundStyle(.secondary)
+                            Text(
+                                "Native Lock Screen and screen-saver copies use the speed saved inside each gradient. The desktop multiplier remains a session-wide playback preference."
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                         }
 
                         Divider()
