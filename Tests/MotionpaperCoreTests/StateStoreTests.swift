@@ -70,4 +70,50 @@ final class StateStoreTests: XCTestCase {
             try FileManager.default.contentsOfDirectory(atPath: temporaryDirectory.path)
                 .contains { $0.hasPrefix("state.corrupt.") })
     }
+
+    func testVersionOneStateMigratesWithDefaultZoom() throws {
+        let store = StateStore(directoryURL: temporaryDirectory)
+        let state = Data(
+            """
+            {
+              "schemaVersion": 1,
+              "importedWallpapers": [],
+              "globalAssignment": {
+                "wallpaperID": "\(WallpaperItem.horizonID.uuidString)",
+                "scaleMode": "fill",
+                "focalPoint": { "x": 0.4, "y": 0.6 },
+                "fitBackgroundHex": "090A12"
+              },
+              "displayAssignments": {
+                "legacy-display": {
+                  "wallpaperID": "\(WallpaperItem.tideID.uuidString)",
+                  "scaleMode": "fit",
+                  "focalPoint": { "x": 0.2, "y": 0.8 },
+                  "fitBackgroundHex": "112233"
+                }
+              },
+              "preferences": {
+                "energyProfile": "automatic",
+                "playbackSpeed": 1.0,
+                "linkDisplays": false,
+                "honorReduceMotion": true,
+                "launchAtLogin": false,
+                "isPaused": false
+              },
+              "didCompleteOnboarding": true
+            }
+            """.utf8)
+        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+        try state.write(to: store.stateURL)
+
+        let migrated = try store.load()
+
+        XCTAssertEqual(migrated.schemaVersion, PersistedState.currentSchemaVersion)
+        XCTAssertEqual(migrated.globalAssignment.wallpaperID, WallpaperItem.horizonID)
+        XCTAssertEqual(migrated.globalAssignment.zoom, 1)
+        XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.wallpaperID, WallpaperItem.tideID)
+        XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.zoom, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.stateURL.path))
+        XCTAssertEqual(try Data(contentsOf: store.stateURL), state)
+    }
 }

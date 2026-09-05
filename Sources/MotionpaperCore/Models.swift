@@ -36,7 +36,19 @@ public struct VideoReference: Codable, Equatable, Sendable {
 
 public enum WallpaperSource: Codable, Equatable, Sendable {
     case procedural(ProceduralScene)
+    case customGradient(ProceduralGradientDefinition)
     case video(VideoReference)
+
+    public var proceduralDefinition: ProceduralGradientDefinition? {
+        switch self {
+        case .procedural(let scene):
+            scene.definition
+        case .customGradient(let definition):
+            definition
+        case .video:
+            nil
+        }
+    }
 }
 
 public struct VideoMetadata: Codable, Equatable, Sendable {
@@ -137,21 +149,48 @@ public struct NormalizedPoint: Codable, Equatable, Sendable {
 }
 
 public struct DisplayAssignment: Codable, Equatable, Sendable {
+    public static let zoomRange = 1.0...1.8
+
     public var wallpaperID: UUID
     public var scaleMode: WallpaperScaleMode
     public var focalPoint: NormalizedPoint
     public var fitBackgroundHex: String
+    public var zoom: Double
 
     public init(
         wallpaperID: UUID,
         scaleMode: WallpaperScaleMode = .fill,
         focalPoint: NormalizedPoint = .center,
-        fitBackgroundHex: String = "090A12"
+        fitBackgroundHex: String = "090A12",
+        zoom: Double = 1
     ) {
         self.wallpaperID = wallpaperID
         self.scaleMode = scaleMode
         self.focalPoint = focalPoint
         self.fitBackgroundHex = fitBackgroundHex
+        self.zoom = Self.repairedZoom(zoom)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case wallpaperID
+        case scaleMode
+        case focalPoint
+        case fitBackgroundHex
+        case zoom
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        wallpaperID = try container.decode(UUID.self, forKey: .wallpaperID)
+        scaleMode = try container.decode(WallpaperScaleMode.self, forKey: .scaleMode)
+        focalPoint = try container.decode(NormalizedPoint.self, forKey: .focalPoint)
+        fitBackgroundHex = try container.decode(String.self, forKey: .fitBackgroundHex)
+        zoom = Self.repairedZoom(try container.decodeIfPresent(Double.self, forKey: .zoom) ?? 1)
+    }
+
+    private static func repairedZoom(_ value: Double) -> Double {
+        guard value.isFinite else { return 1 }
+        return min(max(value, zoomRange.lowerBound), zoomRange.upperBound)
     }
 }
 
@@ -205,7 +244,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
 }
 
 public struct PersistedState: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var importedWallpapers: [WallpaperItem]
@@ -247,10 +286,20 @@ public struct PersistedState: Codable, Equatable, Sendable {
 
         var seen = Set(WallpaperItem.builtIns.map(\.id))
         result.importedWallpapers = importedWallpapers.compactMap { item in
-            guard !seen.contains(item.id), case .video = item.source else { return nil }
-            seen.insert(item.id)
+            guard !seen.contains(item.id) else { return nil }
             var repaired = item
-            repaired.metadata = item.metadata?.repaired()
+            switch item.source {
+            case .video:
+                repaired.metadata = item.metadata?.repaired()
+            case .customGradient(let definition):
+                repaired.source = .customGradient(definition.repaired())
+                repaired.metadata = nil
+            case .procedural:
+                // Built-in scenes are supplied by this binary under stable IDs.
+                // Persisted procedural entries would otherwise impersonate them.
+                return nil
+            }
+            seen.insert(item.id)
             return repaired
         }
 
@@ -299,6 +348,10 @@ private extension DisplayAssignment {
                 CharacterSet(charactersIn: "0123456789ABCDEF").contains($0)
             }
         result.fitBackgroundHex = isHex ? candidate : "090A12"
+        result.zoom = min(
+            max(zoom.isFinite ? zoom : 1, DisplayAssignment.zoomRange.lowerBound),
+            DisplayAssignment.zoomRange.upperBound
+        )
         return result
     }
 }

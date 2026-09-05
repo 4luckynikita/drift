@@ -16,6 +16,8 @@ final class ModelTests: XCTestCase {
     func testDefaultStateHasSafeFallback() {
         let state = PersistedState()
         XCTAssertEqual(state.wallpaper(id: state.globalAssignment.wallpaperID)?.title, "Aurora")
+        XCTAssertEqual(state.schemaVersion, 2)
+        XCTAssertEqual(state.globalAssignment.zoom, 1)
         XCTAssertTrue(state.preferences.linkDisplays)
         XCTAssertFalse(state.didCompleteOnboarding)
     }
@@ -82,5 +84,153 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(repaired.displayAssignments["display"]?.wallpaperID, WallpaperItem.auroraID)
         XCTAssertEqual(repaired.displayAssignments["display"]?.fitBackgroundHex, "ABCDEF")
         XCTAssertEqual(repaired.preferences.playbackSpeed, 2)
+    }
+
+    func testCustomGradientSourceRoundTripsAndIsNotBuiltIn() throws {
+        let definition = ProceduralScene.horizon.definition
+        let item = WallpaperItem(title: "My Afterglow", source: .customGradient(definition))
+
+        let data = try JSONEncoder().encode(item)
+        let decoded = try JSONDecoder().decode(WallpaperItem.self, from: data)
+
+        XCTAssertEqual(decoded, item)
+        XCTAssertFalse(decoded.isBuiltIn)
+        XCTAssertEqual(decoded.source.proceduralDefinition, definition)
+        XCTAssertEqual(
+            WallpaperSource.procedural(.horizon).proceduralDefinition,
+            ProceduralScene.horizon.definition
+        )
+        XCTAssertNil(
+            WallpaperSource.video(VideoReference(bookmark: nil, originalPath: "/movie.mov"))
+                .proceduralDefinition)
+    }
+
+    func testEveryWallpaperSourceCasePreservesItsCodableRepresentation() throws {
+        let sources: [WallpaperSource] = [
+            .procedural(.tide),
+            .video(VideoReference(bookmark: Data([0x01, 0x02]), originalPath: "/tmp/tide.mov")),
+            .customGradient(ProceduralScene.tide.definition),
+        ]
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        for source in sources {
+            XCTAssertEqual(try decoder.decode(WallpaperSource.self, from: encoder.encode(source)), source)
+        }
+    }
+
+    func testRepairKeepsAndSanitizesCustomGradients() {
+        let duplicateID = UUID()
+        var definition = ProceduralScene.aurora.definition
+        definition.background.red = -.infinity
+        definition.background.green = 9
+        definition.motionSpeed = .nan
+        definition.motionAmount = -4
+        definition.fieldScale = 99
+        definition.fields = (0..<12).map { index in
+            var field = ProceduralGradientField(
+                id: duplicateID,
+                color: ProceduralRGBA(red: 0.1, green: 0.2, blue: 0.3, alpha: 0.4),
+                strength: 0.5,
+                spread: 1
+            )
+            field.color.blue = Double(index)
+            field.strength = index == 0 ? -.infinity : 4
+            field.spread = index == 0 ? .infinity : 0
+            return field
+        }
+        let metadata = VideoMetadata(
+            duration: 4,
+            width: 100,
+            height: 100,
+            nominalFrameRate: 30,
+            codec: "HEVC",
+            fileSize: 100
+        )
+        let item = WallpaperItem(
+            title: "Custom",
+            source: .customGradient(definition),
+            metadata: metadata
+        )
+        let repaired = PersistedState(importedWallpapers: [item]).repaired()
+
+        guard case .customGradient(let gradient) = repaired.importedWallpapers.first?.source else {
+            return XCTFail("The repaired custom gradient was discarded")
+        }
+        XCTAssertNil(repaired.importedWallpapers[0].metadata)
+        XCTAssertEqual(gradient.fields.count, ProceduralGradientDefinition.fieldCountRange.upperBound)
+        XCTAssertEqual(Set(gradient.fields.map(\.id)).count, gradient.fields.count)
+        XCTAssertEqual(gradient.background.red, 0)
+        XCTAssertEqual(gradient.background.green, 1)
+        XCTAssertEqual(gradient.motionSpeed, 1)
+        XCTAssertEqual(gradient.motionAmount, ProceduralGradientDefinition.motionAmountRange.lowerBound)
+        XCTAssertEqual(gradient.fieldScale, ProceduralGradientDefinition.fieldScaleRange.upperBound)
+        XCTAssertEqual(gradient.fields[0].strength, 1)
+        XCTAssertEqual(gradient.fields[0].spread, 1)
+        XCTAssertEqual(gradient.fields[1].strength, ProceduralGradientField.strengthRange.upperBound)
+        XCTAssertEqual(gradient.fields[1].spread, ProceduralGradientField.spreadRange.lowerBound)
+        XCTAssertTrue(gradient.fields.allSatisfy { (0...1).contains($0.color.blue) })
+    }
+
+    func testCustomGradientRepairAlwaysKeepsAtLeastOneField() {
+        var definition = ProceduralScene.tide.definition
+        definition.fields = []
+
+        let repaired = definition.repaired()
+
+        XCTAssertEqual(repaired.fields.count, ProceduralGradientDefinition.fieldCountRange.lowerBound)
+        XCTAssertEqual(repaired.fields[0].effectiveColor.alpha, 0.86)
+    }
+
+    func testRepairRejectsPersistedCopiesOfBuiltInSourceCases() {
+        let injected = WallpaperItem(title: "Injected", source: .procedural(.tide))
+
+        let repaired = PersistedState(importedWallpapers: [injected]).repaired()
+
+        XCTAssertTrue(repaired.importedWallpapers.isEmpty)
+    }
+
+    func testDisplayAssignmentDecodesLegacyPayloadWithoutZoom() throws {
+        let wallpaperID = UUID()
+        let data = Data(
+            """
+            {
+              "wallpaperID": "\(wallpaperID.uuidString)",
+              "scaleMode": "fill",
+              "focalPoint": { "x": 0.25, "y": 0.75 },
+              "fitBackgroundHex": "010203"
+            }
+            """.utf8)
+
+        let assignment = try JSONDecoder().decode(DisplayAssignment.self, from: data)
+
+        XCTAssertEqual(assignment.wallpaperID, wallpaperID)
+        XCTAssertEqual(assignment.zoom, 1)
+    }
+
+    func testDisplayAssignmentClampsZoomAtConstructionDecodeAndRepair() throws {
+        XCTAssertEqual(DisplayAssignment(wallpaperID: UUID(), zoom: 0).zoom, 1)
+        XCTAssertEqual(DisplayAssignment(wallpaperID: UUID(), zoom: 9).zoom, 1.8)
+        XCTAssertEqual(DisplayAssignment(wallpaperID: UUID(), zoom: .nan).zoom, 1)
+
+        let wallpaperID = WallpaperItem.auroraID
+        let decoded = try JSONDecoder().decode(
+            DisplayAssignment.self,
+            from: Data(
+                """
+                {
+                  "wallpaperID": "\(wallpaperID.uuidString)",
+                  "scaleMode": "fill",
+                  "focalPoint": { "x": 0.5, "y": 0.5 },
+                  "fitBackgroundHex": "090A12",
+                  "zoom": 12
+                }
+                """.utf8)
+        )
+        XCTAssertEqual(decoded.zoom, 1.8)
+
+        var state = PersistedState(globalAssignment: decoded)
+        state.globalAssignment.zoom = -.infinity
+        XCTAssertEqual(state.repaired().globalAssignment.zoom, 1)
     }
 }

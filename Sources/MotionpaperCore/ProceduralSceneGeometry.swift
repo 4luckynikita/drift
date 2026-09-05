@@ -1,18 +1,176 @@
 import CoreGraphics
 import Foundation
 
-/// A renderer-independent color value shared by every procedural scene path.
-public struct ProceduralRGBA: Equatable, Sendable {
-    public let red: Double
-    public let green: Double
-    public let blue: Double
-    public let alpha: Double
+/// A renderer-independent sRGB color shared by every procedural scene path.
+public struct ProceduralRGBA: Codable, Equatable, Sendable {
+    public var red: Double
+    public var green: Double
+    public var blue: Double
+    public var alpha: Double
 
     public init(red: Double, green: Double, blue: Double, alpha: Double) {
-        self.red = red
-        self.green = green
-        self.blue = blue
-        self.alpha = alpha
+        self.red = Self.repairedChannel(red, fallback: 0)
+        self.green = Self.repairedChannel(green, fallback: 0)
+        self.blue = Self.repairedChannel(blue, fallback: 0)
+        self.alpha = Self.repairedChannel(alpha, fallback: 1)
+    }
+
+    public func repaired() -> ProceduralRGBA {
+        ProceduralRGBA(red: red, green: green, blue: blue, alpha: alpha)
+    }
+
+    private static func repairedChannel(_ value: Double, fallback: Double) -> Double {
+        guard value.isFinite else { return fallback }
+        return min(max(value, 0), 1)
+    }
+}
+
+/// One independently animated color field in a custom procedural wallpaper.
+public struct ProceduralGradientField: Identifiable, Codable, Equatable, Sendable {
+    public static let strengthRange = 0.0...1.0
+    public static let spreadRange = 0.5...1.8
+
+    public var id: UUID
+    public var color: ProceduralRGBA
+    public var strength: Double
+    public var spread: Double
+
+    public init(
+        id: UUID = UUID(),
+        color: ProceduralRGBA,
+        strength: Double = 1,
+        spread: Double = 1
+    ) {
+        self.id = id
+        self.color = color.repaired()
+        self.strength = Self.repairedStrength(strength)
+        self.spread = Self.repairedSpread(spread)
+    }
+
+    /// The color consumed by renderers after the field's independent strength
+    /// has been folded into its alpha channel.
+    public var effectiveColor: ProceduralRGBA {
+        let color = color.repaired()
+        return ProceduralRGBA(
+            red: color.red,
+            green: color.green,
+            blue: color.blue,
+            alpha: color.alpha * Self.repairedStrength(strength)
+        )
+    }
+
+    public func repaired() -> ProceduralGradientField {
+        ProceduralGradientField(
+            id: id,
+            color: color,
+            strength: strength,
+            spread: spread
+        )
+    }
+
+    private static func repairedStrength(_ value: Double) -> Double {
+        Self.clamped(value, to: strengthRange, fallback: 1)
+    }
+
+    private static func repairedSpread(_ value: Double) -> Double {
+        Self.clamped(value, to: spreadRange, fallback: 1)
+    }
+
+    private static func clamped(
+        _ value: Double,
+        to range: ClosedRange<Double>,
+        fallback: Double
+    ) -> Double {
+        guard value.isFinite else { return fallback }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+}
+
+/// A complete, portable description of a procedural gradient wallpaper.
+///
+/// The definition is embedded in `WallpaperSource.customGradient`, so custom
+/// wallpapers need no auxiliary files and can be fingerprinted atomically by
+/// the native lock-screen integration.
+public struct ProceduralGradientDefinition: Codable, Equatable, Sendable {
+    public static let fieldCountRange = 1...8
+    public static let motionSpeedRange = 0.25...3.0
+    public static let motionAmountRange = 0.0...1.25
+    public static let fieldScaleRange = 0.65...1.8
+
+    public var background: ProceduralRGBA
+    public var fields: [ProceduralGradientField]
+    public var motionSpeed: Double
+    public var motionAmount: Double
+    public var fieldScale: Double
+    public var motionSeed: UInt64
+
+    public init(
+        background: ProceduralRGBA,
+        fields: [ProceduralGradientField],
+        motionSpeed: Double = 1,
+        motionAmount: Double = 1,
+        fieldScale: Double = 1,
+        motionSeed: UInt64 = 0
+    ) {
+        self.background = background.repaired()
+        self.fields = Self.repairedFields(fields)
+        self.motionSpeed = Self.clamped(motionSpeed, to: Self.motionSpeedRange, fallback: 1)
+        self.motionAmount = Self.clamped(motionAmount, to: Self.motionAmountRange, fallback: 1)
+        self.fieldScale = Self.clamped(fieldScale, to: Self.fieldScaleRange, fallback: 1)
+        self.motionSeed = motionSeed
+    }
+
+    public var palette: ProceduralScenePalette {
+        ProceduralScenePalette(
+            background: background.repaired(),
+            glows: fields.map(\.effectiveColor)
+        )
+    }
+
+    public func repaired() -> ProceduralGradientDefinition {
+        ProceduralGradientDefinition(
+            background: background,
+            fields: fields,
+            motionSpeed: motionSpeed,
+            motionAmount: motionAmount,
+            fieldScale: fieldScale,
+            motionSeed: motionSeed
+        )
+    }
+
+    private static func repairedFields(
+        _ proposedFields: [ProceduralGradientField]
+    ) -> [ProceduralGradientField] {
+        var seen = Set<UUID>()
+        var result: [ProceduralGradientField] = []
+        result.reserveCapacity(min(proposedFields.count, fieldCountRange.upperBound))
+
+        for proposed in proposedFields.prefix(fieldCountRange.upperBound) {
+            var field = proposed.repaired()
+            while seen.contains(field.id) {
+                field.id = UUID()
+            }
+            seen.insert(field.id)
+            result.append(field)
+        }
+
+        if result.isEmpty {
+            result.append(
+                ProceduralGradientField(
+                    color: ProceduralRGBA(red: 0.36, green: 0.07, blue: 0.92, alpha: 1),
+                    strength: 0.86
+                ))
+        }
+        return result
+    }
+
+    private static func clamped(
+        _ value: Double,
+        to range: ClosedRange<Double>,
+        fallback: Double
+    ) -> Double {
+        guard value.isFinite else { return fallback }
+        return min(max(value, range.lowerBound), range.upperBound)
     }
 }
 
@@ -82,40 +240,85 @@ public enum ProceduralSceneGeometry {
         return wrapped / loopDuration * 2 * Double.pi
     }
 
+    /// Converts elapsed wall time into the phase for a particular definition.
+    /// Motion speed changes loop duration rather than multiplying the sampled
+    /// phase, so every supported speed remains perfectly periodic.
+    public static func phase(
+        elapsed: Double,
+        definition: ProceduralGradientDefinition
+    ) -> Double {
+        let speed = definition.repaired().motionSpeed
+        return phase(elapsed: elapsed * speed)
+    }
+
+    public static func loopDuration(
+        for definition: ProceduralGradientDefinition
+    ) -> Double {
+        loopDuration / definition.repaired().motionSpeed
+    }
+
     /// Plans a centered aspect-fill crop from the canonical canvas into one display.
     public static func canvasPlan(
         viewportSize: CGSize,
-        focalPoint: NormalizedPoint = .center
+        focalPoint: NormalizedPoint = .center,
+        zoom: Double = 1
     ) -> RenderPlan {
         AspectGeometry.plan(
             sourceSize: canonicalSize,
             viewportSize: viewportSize,
             mode: .fill,
-            focalPoint: focalPoint
+            focalPoint: focalPoint,
+            zoom: zoom
         )
     }
 
     /// Samples the original native-Aerial motion equations in normalized canvas space.
     public static func sample(phase: Double) -> ProceduralSceneSample {
-        let phase = normalizedPhase(phase)
-        let glows = (0..<3).map { index in
-            let indexPhase = Double(index) * 2.094_395_102_39
-            let frequency = Double(index + 1)
-            let center = NormalizedPoint(
-                x: 0.5 + 0.38 * sin(phase * frequency + indexPhase),
-                y: 0.5 + 0.40 * cos(phase * (frequency + 1) + indexPhase * 0.7)
-            )
-            let pulse = 0.5 + 0.5 * sin(phase * Double(index + 2) + indexPhase)
-            let radiusFraction = 0.52 + Double(index) * 0.08 + pulse * 0.08
+        sample(phase: phase, definition: ProceduralScene.aurora.definition)
+    }
 
-            let ribbonAngle = phase * Double(index + 1) + indexPhase
-            let ribbonCenter = NormalizedPoint(
-                x: 0.5 + cos(ribbonAngle) * 0.16,
-                y: 0.5 + sin(ribbonAngle) * 0.16
+    /// Samples an arbitrary custom definition. Frequencies remain integral so
+    /// the frame at `2π` is exactly the frame at zero for every field count and
+    /// motion seed.
+    public static func sample(
+        phase: Double,
+        definition proposedDefinition: ProceduralGradientDefinition
+    ) -> ProceduralSceneSample {
+        let phase = normalizedPhase(phase)
+        let definition = proposedDefinition.repaired()
+        let glows = definition.fields.enumerated().map { index, field in
+            let legacyField = index < 3
+            let seedOffset = seededPhase(seed: definition.motionSeed, index: index)
+            let indexPhase =
+                (legacyField
+                    ? Double(index) * 2.094_395_102_39
+                    : Double(index) * 2.399_963_229_728_653)
+                + seedOffset
+            let frequency = Double(legacyField ? index + 1 : index % 4 + 1)
+            let motionAmount = definition.motionAmount
+            let center = NormalizedPoint(
+                x: 0.5 + 0.38 * motionAmount * sin(phase * frequency + indexPhase),
+                y: 0.5 + 0.40 * motionAmount * cos(phase * (frequency + 1) + indexPhase * 0.7)
             )
-            let ribbonDirection = CGVector(
-                dx: cos(ribbonAngle + .pi / 2),
-                dy: sin(ribbonAngle + .pi / 2)
+            let pulseFrequency = Double(legacyField ? index + 2 : index % 4 + 2)
+            let pulse =
+                0.5 + 0.5 * motionAmount
+                * sin(phase * pulseFrequency + indexPhase)
+            let sizeIndex = legacyField ? index : index % 3
+            let baseRadius = 0.52 + Double(sizeIndex) * 0.08 + pulse * 0.08
+            let fieldSize = definition.fieldScale * field.spread
+            let radiusFraction = min(max(baseRadius * fieldSize, 0.18), 1.5)
+
+            let ribbonFrequency = Double(legacyField ? index + 1 : index % 4 + 1)
+            let ribbonAngle = phase * ribbonFrequency + indexPhase
+            let ribbonCenter = NormalizedPoint(
+                x: 0.5 + cos(ribbonAngle) * 0.16 * motionAmount,
+                y: 0.5 + sin(ribbonAngle) * 0.16 * motionAmount
+            )
+            let ribbonDirection = interpolatedRibbonDirection(
+                restingAngle: indexPhase + .pi / 2,
+                movingAngle: ribbonAngle + .pi / 2,
+                motionAmount: motionAmount
             )
 
             return ProceduralGlowSample(
@@ -123,7 +326,10 @@ public enum ProceduralSceneGeometry {
                 radiusFraction: radiusFraction,
                 ribbonCenter: ribbonCenter,
                 ribbonDirection: ribbonDirection,
-                ribbonHalfWidthFraction: 0.18 + Double(index) * 0.025
+                ribbonHalfWidthFraction: min(
+                    max((0.18 + Double(sizeIndex) * 0.025) * fieldSize, 0.06),
+                    0.60
+                )
             )
         }
         return ProceduralSceneSample(glows: glows)
@@ -136,38 +342,104 @@ public enum ProceduralSceneGeometry {
         if wrapped < 0 { wrapped += fullTurn }
         return wrapped == 0 ? 0 : wrapped
     }
+
+    private static func seededPhase(seed: UInt64, index: Int) -> Double {
+        guard seed != 0 else { return 0 }
+        var value = seed &+ UInt64(index) &* 0x9E37_79B9_7F4A_7C15
+        value &+= 0x9E37_79B9_7F4A_7C15
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        value ^= value >> 31
+        let unit = Double(value >> 11) / 9_007_199_254_740_992.0
+        return unit * 2 * Double.pi
+    }
+
+    private static func interpolatedRibbonDirection(
+        restingAngle: Double,
+        movingAngle: Double,
+        motionAmount: Double
+    ) -> CGVector {
+        if motionAmount <= 0 {
+            return CGVector(dx: cos(restingAngle), dy: sin(restingAngle))
+        }
+        if motionAmount >= 1 {
+            // Preserve the original built-in calculation bit-for-bit.
+            return CGVector(dx: cos(movingAngle), dy: sin(movingAngle))
+        }
+
+        let resting = CGVector(dx: cos(restingAngle), dy: sin(restingAngle))
+        let moving = CGVector(dx: cos(movingAngle), dy: sin(movingAngle))
+        let mixed = CGVector(
+            dx: resting.dx * (1 - motionAmount) + moving.dx * motionAmount,
+            dy: resting.dy * (1 - motionAmount) + moving.dy * motionAmount
+        )
+        let magnitude = hypot(mixed.dx, mixed.dy)
+        guard magnitude > 1e-12 else { return resting }
+        return CGVector(dx: mixed.dx / magnitude, dy: mixed.dy / magnitude)
+    }
 }
 
 extension ProceduralScene {
-    public var palette: ProceduralScenePalette {
+    public var definition: ProceduralGradientDefinition {
+        let background: ProceduralRGBA
+        let colors: [(ProceduralRGBA, Double)]
+        let fieldIDs: [UUID]
+
         switch self {
         case .aurora:
-            return ProceduralScenePalette(
-                background: ProceduralRGBA(red: 0.008, green: 0.010, blue: 0.052, alpha: 1),
-                glows: [
-                    ProceduralRGBA(red: 0.36, green: 0.07, blue: 0.92, alpha: 0.86),
-                    ProceduralRGBA(red: 0.02, green: 0.46, blue: 1.00, alpha: 0.72),
-                    ProceduralRGBA(red: 1.00, green: 0.17, blue: 0.32, alpha: 0.56),
-                ]
-            )
+            background = ProceduralRGBA(red: 0.008, green: 0.010, blue: 0.052, alpha: 1)
+            colors = [
+                (ProceduralRGBA(red: 0.36, green: 0.07, blue: 0.92, alpha: 1), 0.86),
+                (ProceduralRGBA(red: 0.02, green: 0.46, blue: 1.00, alpha: 1), 0.72),
+                (ProceduralRGBA(red: 1.00, green: 0.17, blue: 0.32, alpha: 1), 0.56),
+            ]
+            fieldIDs = Self.auroraFieldIDs
         case .horizon:
-            return ProceduralScenePalette(
-                background: ProceduralRGBA(red: 0.020, green: 0.006, blue: 0.025, alpha: 1),
-                glows: [
-                    ProceduralRGBA(red: 1.00, green: 0.13, blue: 0.07, alpha: 0.78),
-                    ProceduralRGBA(red: 1.00, green: 0.50, blue: 0.06, alpha: 0.66),
-                    ProceduralRGBA(red: 0.43, green: 0.07, blue: 0.78, alpha: 0.58),
-                ]
-            )
+            background = ProceduralRGBA(red: 0.020, green: 0.006, blue: 0.025, alpha: 1)
+            colors = [
+                (ProceduralRGBA(red: 1.00, green: 0.13, blue: 0.07, alpha: 1), 0.78),
+                (ProceduralRGBA(red: 1.00, green: 0.50, blue: 0.06, alpha: 1), 0.66),
+                (ProceduralRGBA(red: 0.43, green: 0.07, blue: 0.78, alpha: 1), 0.58),
+            ]
+            fieldIDs = Self.horizonFieldIDs
         case .tide:
-            return ProceduralScenePalette(
-                background: ProceduralRGBA(red: 0.002, green: 0.012, blue: 0.035, alpha: 1),
-                glows: [
-                    ProceduralRGBA(red: 0.00, green: 0.34, blue: 0.70, alpha: 0.74),
-                    ProceduralRGBA(red: 0.05, green: 0.72, blue: 0.82, alpha: 0.52),
-                    ProceduralRGBA(red: 0.17, green: 0.10, blue: 0.68, alpha: 0.66),
-                ]
-            )
+            background = ProceduralRGBA(red: 0.002, green: 0.012, blue: 0.035, alpha: 1)
+            colors = [
+                (ProceduralRGBA(red: 0.00, green: 0.34, blue: 0.70, alpha: 1), 0.74),
+                (ProceduralRGBA(red: 0.05, green: 0.72, blue: 0.82, alpha: 1), 0.52),
+                (ProceduralRGBA(red: 0.17, green: 0.10, blue: 0.68, alpha: 1), 0.66),
+            ]
+            fieldIDs = Self.tideFieldIDs
+        }
+
+        return ProceduralGradientDefinition(
+            background: background,
+            fields: zip(fieldIDs, colors).map { id, colorAndStrength in
+                ProceduralGradientField(
+                    id: id,
+                    color: colorAndStrength.0,
+                    strength: colorAndStrength.1,
+                    spread: 1
+                )
+            },
+            motionSpeed: 1,
+            motionAmount: 1,
+            fieldScale: 1,
+            motionSeed: 0
+        )
+    }
+
+    public var palette: ProceduralScenePalette {
+        definition.palette
+    }
+
+    private static let auroraFieldIDs = fixedFieldIDs(prefix: "A")
+    private static let horizonFieldIDs = fixedFieldIDs(prefix: "B")
+    private static let tideFieldIDs = fixedFieldIDs(prefix: "C")
+
+    private static func fixedFieldIDs(prefix: Character) -> [UUID] {
+        (1...3).map { index in
+            UUID(uuidString: "\(prefix)0000000-0000-4000-8000-00000000000\(index)")!
         }
     }
 }

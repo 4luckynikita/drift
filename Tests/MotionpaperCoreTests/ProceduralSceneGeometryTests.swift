@@ -62,6 +62,133 @@ final class ProceduralSceneGeometryTests: XCTestCase {
         XCTAssertEqual(ProceduralSceneGeometry.sample(phase: -.infinity), loopStart)
     }
 
+    func testBuiltInDefinitionPreservesLegacyThreeFieldMotionExactly() {
+        for phase in [0.0, 0.19, .pi / 2, .pi, 5.7] {
+            let sample = ProceduralSceneGeometry.sample(
+                phase: phase,
+                definition: ProceduralScene.aurora.definition
+            )
+            XCTAssertEqual(sample.glows.count, 3)
+
+            for index in 0..<3 {
+                let indexPhase = Double(index) * 2.094_395_102_39
+                let frequency = Double(index + 1)
+                let expectedCenter = NormalizedPoint(
+                    x: 0.5 + 0.38 * sin(phase * frequency + indexPhase),
+                    y: 0.5 + 0.40 * cos(phase * (frequency + 1) + indexPhase * 0.7)
+                )
+                let pulse = 0.5 + 0.5 * sin(phase * Double(index + 2) + indexPhase)
+                let ribbonAngle = phase * Double(index + 1) + indexPhase
+                let expectedRibbonCenter = NormalizedPoint(
+                    x: 0.5 + cos(ribbonAngle) * 0.16,
+                    y: 0.5 + sin(ribbonAngle) * 0.16
+                )
+                let glow = sample.glows[index]
+
+                XCTAssertEqual(glow.center.x, expectedCenter.x, accuracy: 1e-15)
+                XCTAssertEqual(glow.center.y, expectedCenter.y, accuracy: 1e-15)
+                XCTAssertEqual(
+                    glow.radiusFraction,
+                    0.52 + Double(index) * 0.08 + pulse * 0.08,
+                    accuracy: 1e-15
+                )
+                XCTAssertEqual(glow.ribbonCenter.x, expectedRibbonCenter.x, accuracy: 1e-15)
+                XCTAssertEqual(glow.ribbonCenter.y, expectedRibbonCenter.y, accuracy: 1e-15)
+                XCTAssertEqual(glow.ribbonDirection.dx, cos(ribbonAngle + .pi / 2), accuracy: 1e-15)
+                XCTAssertEqual(glow.ribbonDirection.dy, sin(ribbonAngle + .pi / 2), accuracy: 1e-15)
+                XCTAssertEqual(glow.ribbonHalfWidthFraction, 0.18 + Double(index) * 0.025)
+            }
+        }
+    }
+
+    func testArbitraryFieldCountsAreSupportedAndBounded() {
+        var oneField = ProceduralScene.aurora.definition
+        oneField.fields = [oneField.fields[0]]
+        XCTAssertEqual(ProceduralSceneGeometry.sample(phase: 1, definition: oneField).glows.count, 1)
+
+        var eightFields = ProceduralScene.tide.definition
+        eightFields.fields = (0..<8).map { index in
+            ProceduralGradientField(
+                color: ProceduralRGBA(
+                    red: Double(index) / 7,
+                    green: 0.4,
+                    blue: 1 - Double(index) / 7,
+                    alpha: 1
+                ),
+                strength: 0.8,
+                spread: index.isMultiple(of: 2) ? 0.5 : 1.8
+            )
+        }
+        eightFields.fieldScale = 1.8
+        eightFields.motionAmount = 1.25
+
+        for step in 0...240 {
+            let phase = Double(step) / 240 * 2 * Double.pi
+            let sample = ProceduralSceneGeometry.sample(phase: phase, definition: eightFields)
+            XCTAssertEqual(sample.glows.count, 8)
+            for glow in sample.glows {
+                XCTAssertTrue((0...1).contains(glow.center.x))
+                XCTAssertTrue((0...1).contains(glow.center.y))
+                XCTAssertTrue((0.18...1.5).contains(glow.radiusFraction))
+                XCTAssertTrue((0.06...0.60).contains(glow.ribbonHalfWidthFraction))
+                XCTAssertEqual(hypot(glow.ribbonDirection.dx, glow.ribbonDirection.dy), 1, accuracy: 1e-12)
+            }
+        }
+    }
+
+    func testCustomSeedsAreDeterministicDistinctAndSeamless() {
+        var first = ProceduralScene.horizon.definition
+        first.motionSeed = 42
+        var second = first
+        second.motionSeed = 43
+
+        XCTAssertEqual(
+            ProceduralSceneGeometry.sample(phase: 0.73, definition: first),
+            ProceduralSceneGeometry.sample(phase: 0.73, definition: first)
+        )
+        XCTAssertNotEqual(
+            ProceduralSceneGeometry.sample(phase: 0.73, definition: first),
+            ProceduralSceneGeometry.sample(phase: 0.73, definition: second)
+        )
+        XCTAssertEqual(
+            ProceduralSceneGeometry.sample(phase: 0, definition: first),
+            ProceduralSceneGeometry.sample(phase: 2 * Double.pi, definition: first)
+        )
+    }
+
+    func testZeroMotionAmountFreezesEveryGeometricProperty() {
+        var definition = ProceduralScene.aurora.definition
+        definition.motionAmount = 0
+        definition.motionSeed = 99
+
+        let start = ProceduralSceneGeometry.sample(phase: 0, definition: definition)
+        for phase in [0.2, .pi / 2, .pi, 5.9, 2 * Double.pi] {
+            XCTAssertEqual(
+                ProceduralSceneGeometry.sample(phase: phase, definition: definition),
+                start
+            )
+        }
+    }
+
+    func testDefinitionSpeedChangesLoopDurationWithoutBreakingSeam() {
+        var definition = ProceduralScene.aurora.definition
+        definition.motionSpeed = 2.5
+        let duration = ProceduralSceneGeometry.loopDuration(for: definition)
+
+        XCTAssertEqual(duration, 4, accuracy: 1e-12)
+        XCTAssertEqual(ProceduralSceneGeometry.phase(elapsed: duration, definition: definition), 0)
+        XCTAssertEqual(
+            ProceduralSceneGeometry.sample(
+                phase: ProceduralSceneGeometry.phase(elapsed: 0, definition: definition),
+                definition: definition
+            ),
+            ProceduralSceneGeometry.sample(
+                phase: ProceduralSceneGeometry.phase(elapsed: duration, definition: definition),
+                definition: definition
+            )
+        )
+    }
+
     func testRibbonDirectionsRemainNormalized() {
         for step in 0..<120 {
             let phase = Double(step) / 120 * 2 * Double.pi
@@ -143,6 +270,16 @@ final class ProceduralSceneGeometryTests: XCTestCase {
         for (scene, palette) in expected {
             XCTAssertEqual(scene.palette, palette)
             XCTAssertEqual(scene.palette.glows.count, 3)
+            XCTAssertEqual(scene.definition.palette, palette)
+            XCTAssertEqual(scene.definition.fields.count, 3)
+            XCTAssertEqual(scene.definition.motionSpeed, 1)
+            XCTAssertEqual(scene.definition.motionAmount, 1)
+            XCTAssertEqual(scene.definition.fieldScale, 1)
+            XCTAssertEqual(scene.definition.motionSeed, 0)
+            let firstIDs = scene.definition.fields.map(\.id)
+            let secondIDs = scene.definition.fields.map(\.id)
+            XCTAssertEqual(Set(firstIDs).count, 3)
+            XCTAssertEqual(firstIDs, secondIDs)
         }
     }
 }

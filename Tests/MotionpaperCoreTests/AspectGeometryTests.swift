@@ -67,4 +67,69 @@ final class AspectGeometryTests: XCTestCase {
         )
         XCTAssertEqual(plan, RenderPlan(sourceRect: .zero, destinationRect: .zero))
     }
+
+    func testZoomCropsCanonicalCanvasAroundFocalPoint() {
+        let centered = AspectGeometry.plan(
+            sourceSize: CGSize(width: 1920, height: 1080),
+            viewportSize: CGSize(width: 3840, height: 2160),
+            mode: .fill,
+            focalPoint: .center,
+            zoom: 1.5
+        )
+        let right = AspectGeometry.plan(
+            sourceSize: CGSize(width: 1920, height: 1080),
+            viewportSize: CGSize(width: 3840, height: 2160),
+            mode: .fill,
+            focalPoint: NormalizedPoint(x: 1, y: 0.5),
+            zoom: 1.5
+        )
+
+        XCTAssertEqual(centered.sourceRect, CGRect(x: 320, y: 180, width: 1280, height: 720))
+        XCTAssertEqual(centered.destinationRect, CGRect(x: 0, y: 0, width: 3840, height: 2160))
+        XCTAssertEqual(right.sourceRect.maxX, 1920, accuracy: 0.001)
+        XCTAssertEqual(right.sourceRect.size, centered.sourceRect.size)
+    }
+
+    func testZoomTransitionsFitTowardFillWithoutDistortion() {
+        let plan = AspectGeometry.plan(
+            sourceSize: CGSize(width: 1920, height: 1080),
+            viewportSize: CGSize(width: 1000, height: 1000),
+            mode: .fit,
+            focalPoint: .center,
+            zoom: 1.8
+        )
+
+        XCTAssertEqual(plan.sourceRect.width, 1_066.666_666_667, accuracy: 1e-9)
+        XCTAssertEqual(plan.sourceRect.height, 1_066.666_666_667, accuracy: 1e-9)
+        XCTAssertEqual(plan.destinationRect, CGRect(x: 0, y: 0, width: 1000, height: 1000))
+    }
+
+    func testZoomIsClampedToProductRange() {
+        let baseline = AspectGeometry.plan(
+            sourceSize: CGSize(width: 1920, height: 1080),
+            viewportSize: CGSize(width: 1920, height: 1080),
+            mode: .fill,
+            focalPoint: .center
+        )
+        let belowRange = AspectGeometry.plan(
+            sourceSize: CGSize(width: 1920, height: 1080),
+            viewportSize: CGSize(width: 1920, height: 1080),
+            mode: .fill,
+            focalPoint: .center,
+            zoom: -4
+        )
+        let aboveRange = AspectGeometry.plan(
+            sourceSize: CGSize(width: 1920, height: 1080),
+            viewportSize: CGSize(width: 1920, height: 1080),
+            mode: .fill,
+            focalPoint: .center,
+            zoom: 99
+        )
+
+        XCTAssertEqual(belowRange, baseline)
+        XCTAssertEqual(aboveRange.sourceRect.minX, 426.666_666_667, accuracy: 1e-9)
+        XCTAssertEqual(aboveRange.sourceRect.minY, 240, accuracy: 1e-9)
+        XCTAssertEqual(aboveRange.sourceRect.width, 1_066.666_666_667, accuracy: 1e-9)
+        XCTAssertEqual(aboveRange.sourceRect.height, 600, accuracy: 1e-9)
+    }
 }
