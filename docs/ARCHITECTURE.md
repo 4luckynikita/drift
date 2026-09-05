@@ -107,7 +107,7 @@ Loop handling preserves the last valid pixel buffer while AVFoundation seeks bac
 
 ## Display rendering
 
-Each active, non-mirrored screen has its own Metal-backed render view. The renderer receives a shared source pixel buffer and calculates geometry from:
+Each active, non-mirrored screen has its own Metal-backed render view. For video, the renderer receives a shared source pixel buffer and calculates geometry from:
 
 - Presentation dimensions after the track's preferred transform
 - Display backing-pixel dimensions
@@ -118,7 +118,9 @@ Fill and Fit are per display. There is deliberately no v1 “span across display
 
 The renderer preserves aspect ratio. Fill scales until the display bounds are covered and offsets the overflow around the focal point. Fit scales until the complete frame is visible and clears uncovered space with the stored background color. Rotation, Retina scale, and drawable-size changes remain display-local concerns. v1 renders into an 8-bit sRGB drawable; it does not promise an HDR output pipeline.
 
-Video render ticks are capped by source cadence, display refresh, and the selected energy profile. The most recent decoded buffer remains available across duplicate ticks and pauses. Built-in scenes use compositor-driven Core Animation layers, allowing the hidden menu-bar process to remain idle instead of running a SwiftUI or Metal frame loop. Assignment reconciliation releases unreferenced video sources, and poster thumbnails live only in a bounded-by-library in-memory cache.
+Built-in scenes have one renderer-independent palette, ten-second motion model, and 1920×1080 canonical canvas. The desktop samples that model live through the same Core Image graph used to prepare native Aerial media, then center-crops the canonical canvas independently for each display. This prevents portrait and MacBook displays from reflowing the composition or changing glow radii. A shared monotonic clock keeps every desktop window in phase, and the procedural drawable's long edge is capped at the canonical resolution before compositor scaling to avoid wasting fill rate on mathematically smooth gradients.
+
+Render ticks are capped by source cadence, display refresh, and the selected energy profile. The most recent decoded video buffer remains available across duplicate ticks and pauses. Assignment reconciliation releases unreferenced video sources, and poster thumbnails live only in a bounded-by-library in-memory cache.
 
 ## Desktop windows
 
@@ -213,7 +215,7 @@ Motionpaper-owned recovery state is held at:
 
 The backup directory also contains a persistent `.lifecycle.lock` and may briefly contain ownership-marked `.transaction*` rollback workspaces. These serialize multiple app instances and make interrupted filesystem operations detectable.
 
-The preparation pipeline produces a silent `.mov` with exactly one HEVC Main 10 video track, conservative seek/key-frame properties, and a validated PNG preview. It does not alter imported source media. Built-in procedural scenes are rendered locally into this same format.
+The preparation pipeline produces a silent `.mov` with exactly one HEVC Main 10 video track, conservative seek/key-frame properties, and a validated PNG preview. It does not alter imported source media. Built-in procedural scenes are rendered locally into this same format from the canonical desktop scene graph.
 
 Filesystem changes are serialized as one ownership-aware transaction:
 

@@ -8,10 +8,16 @@ enum ActiveRenderSource {
     case video(SharedVideoSource)
 }
 
-/// Renders decoded video frames into the view's Metal drawable. Built-in scenes use
-/// Core Animation sublayers instead: WindowServer composites them at the display's
-/// native cadence without waking Motionpaper for every frame.
+/// Renders decoded videos and canonical built-in scenes into the view's Metal
+/// drawable. A lightweight Core Animation scene covers startup and video-loading
+/// gaps until the first real frame is ready.
 final class WallpaperRenderView: MTKView, MTKViewDelegate {
+    private static let proceduralEpoch = CACurrentMediaTime()
+    private static let maximumProceduralDrawableLongEdge = max(
+        ProceduralSceneGeometry.canonicalSize.width,
+        ProceduralSceneGeometry.canonicalSize.height
+    )
+
     private let commandQueue: MTLCommandQueue
     private let coreImageContext: CIContext
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -19,6 +25,10 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     private let glowLayers = [CAGradientLayer(), CAGradientLayer(), CAGradientLayer()]
     private let shadeLayer = CAGradientLayer()
     private var ambientIsPaused = false
+    private var proceduralElapsedAtAnchor = 0.0
+    private var proceduralAnchorHostTime = WallpaperRenderView.proceduralEpoch
+    private var proceduralPlaybackRate = 1.0
+    private var proceduralClockIsRunning = true
 
     var renderSource: ActiveRenderSource = .procedural(.aurora) {
         didSet { updateSourceAppearance() }
@@ -51,7 +61,7 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         framebufferOnly = false
         colorPixelFormat = .bgra8Unorm_srgb
         colorspace = colorSpace
-        autoResizeDrawable = true
+        autoResizeDrawable = false
         enableSetNeedsDisplay = false
         isPaused = true
         preferredFramesPerSecond = max(30, maximumFramesPerSecond)
@@ -60,6 +70,7 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         setAccessibilityElement(false)
         buildAmbientLayers()
         configureAmbient(scene: .aurora)
+        updateDrawableSize()
     }
 
     @available(*, unavailable)
@@ -75,22 +86,48 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         glowLayers.forEach { $0.frame = ambientLayer.bounds }
         shadeLayer.frame = ambientLayer.bounds
         CATransaction.commit()
+        updateDrawableSize()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateDrawableSize()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateDrawableSize()
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
-        guard case .video(let source) = renderSource else { return }
         autoreleasepool {
             guard drawableSize.width > 0, drawableSize.height > 0,
-                let buffer = source.currentPixelBuffer(),
                 let drawable = currentDrawable,
                 let commandBuffer = commandQueue.makeCommandBuffer()
             else { return }
 
             let viewport = CGSize(width: drawableSize.width, height: drawableSize.height)
             let bounds = CGRect(origin: .zero, size: viewport)
-            let image = preparedVideoImage(buffer: buffer, source: source, viewport: viewport)
+            let image: CIImage
+            switch renderSource {
+            case .procedural(let scene):
+                let elapsed = proceduralElapsed(at: CACurrentMediaTime())
+                let phase = ProceduralSceneGeometry.phase(elapsed: elapsed)
+                guard
+                    let proceduralImage = try? ProceduralSceneImageRenderer.aspectFilledImage(
+                        scene: scene,
+                        phase: phase,
+                        viewport: viewport
+                    )
+                else { return }
+                image = proceduralImage
+
+            case .video(let source):
+                guard let buffer = source.currentPixelBuffer() else { return }
+                image = preparedVideoImage(buffer: buffer, source: source, viewport: viewport)
+            }
             coreImageContext.render(
                 image.cropped(to: bounds),
                 to: drawable.texture,
@@ -110,12 +147,19 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         }
     }
 
-    func setAnimation(active: Bool, frameRateLimit: Int) {
+    func setAnimation(
+        active: Bool,
+        frameRateLimit: Int,
+        playbackRate: Double,
+        hostTime: CFTimeInterval
+    ) {
         preferredFramesPerSecond = max(1, frameRateLimit)
+        updateProceduralClock(active: active, playbackRate: playbackRate, hostTime: hostTime)
         switch renderSource {
         case .procedural:
-            isPaused = true
-            setAmbientAnimation(active: active)
+            isPaused = !active
+            setAmbientAnimation(active: false)
+            if !active { requestOneFrame() }
         case .video:
             isPaused = !active
             setAmbientAnimation(active: active)
@@ -124,11 +168,12 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     }
 
     private func updateSourceAppearance() {
+        updateDrawableSize()
         switch renderSource {
         case .procedural(let scene):
             configureAmbient(scene: scene)
             ambientLayer.isHidden = false
-            isPaused = true
+            requestOneFrame()
         case .video:
             configureAmbient(scene: .aurora)
             ambientLayer.isHidden = false
@@ -137,8 +182,48 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     }
 
     private func requestOneFrame() {
-        guard case .video = renderSource, isPaused else { return }
+        guard isPaused else { return }
         draw()
+    }
+
+    private func updateDrawableSize() {
+        let backingSize = convertToBacking(bounds).size
+        guard backingSize.width > 0, backingSize.height > 0 else { return }
+
+        let scale: CGFloat
+        switch renderSource {
+        case .procedural:
+            scale = min(
+                1,
+                Self.maximumProceduralDrawableLongEdge / max(backingSize.width, backingSize.height)
+            )
+        case .video:
+            scale = 1
+        }
+        let size = CGSize(
+            width: max(1, (backingSize.width * scale).rounded()),
+            height: max(1, (backingSize.height * scale).rounded())
+        )
+        if drawableSize != size {
+            drawableSize = size
+        }
+    }
+
+    private func proceduralElapsed(at hostTime: CFTimeInterval) -> Double {
+        guard proceduralClockIsRunning else { return proceduralElapsedAtAnchor }
+        return proceduralElapsedAtAnchor
+            + max(0, hostTime - proceduralAnchorHostTime) * proceduralPlaybackRate
+    }
+
+    private func updateProceduralClock(
+        active: Bool,
+        playbackRate: Double,
+        hostTime: CFTimeInterval
+    ) {
+        proceduralElapsedAtAnchor = proceduralElapsed(at: hostTime)
+        proceduralAnchorHostTime = hostTime
+        proceduralPlaybackRate = max(0.05, playbackRate)
+        proceduralClockIsRunning = active
     }
 
     private func preparedVideoImage(
@@ -208,12 +293,12 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     }
 
     private func configureAmbient(scene: ProceduralScene) {
-        let palette = scene.layerPalette
+        let palette = scene.palette
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        ambientLayer.backgroundColor = palette.background
+        ambientLayer.backgroundColor = palette.background.cgColor
         for (index, glow) in glowLayers.enumerated() {
-            let color = palette.glows[index]
+            let color = palette.glows[index].cgColor
             glow.colors = [
                 color,
                 color.copy(alpha: 0.36) ?? color,
@@ -232,15 +317,33 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     private func installAmbientAnimations() {
         for (index, glow) in glowLayers.enumerated() {
             let positions = Self.ambientPositions[index]
-            let animation = CAKeyframeAnimation(keyPath: "startPoint")
-            animation.values = positions.map(NSValue.init(point:))
-            animation.keyTimes = [0, 0.34, 0.68, 1]
-            animation.duration = [22.0, 27.0, 31.0][index]
-            animation.repeatCount = .infinity
-            animation.autoreverses = true
-            animation.timingFunctions = Array(
+            let keyTimes: [NSNumber] = [0, 0.34, 0.68, 1]
+            let timingFunctions = Array(
                 repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: positions.count - 1)
-            glow.add(animation, forKey: "motionpaper.position")
+
+            let startAnimation = CAKeyframeAnimation(keyPath: "startPoint")
+            startAnimation.values = positions.map(NSValue.init(point:))
+            startAnimation.keyTimes = keyTimes
+            startAnimation.timingFunctions = timingFunctions
+
+            let endOffset = CGPoint(x: index == 1 ? 0.70 : 0.58, y: 0.68)
+            let endAnimation = CAKeyframeAnimation(keyPath: "endPoint")
+            endAnimation.values = positions.map { position in
+                NSValue(
+                    point: CGPoint(
+                        x: position.x + endOffset.x,
+                        y: position.y + endOffset.y
+                    ))
+            }
+            endAnimation.keyTimes = keyTimes
+            endAnimation.timingFunctions = timingFunctions
+
+            let group = CAAnimationGroup()
+            group.animations = [startAnimation, endAnimation]
+            group.duration = [22.0, 27.0, 31.0][index]
+            group.repeatCount = .infinity
+            group.autoreverses = true
+            glow.add(group, forKey: "motionpaper.position")
         }
     }
 
@@ -268,37 +371,9 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     ]
 }
 
-private extension ProceduralScene {
-    var layerPalette: (background: CGColor, glows: [CGColor]) {
-        switch self {
-        case .aurora:
-            return (
-                CGColor(red: 0.008, green: 0.010, blue: 0.052, alpha: 1),
-                [
-                    CGColor(red: 0.36, green: 0.07, blue: 0.92, alpha: 0.86),
-                    CGColor(red: 0.02, green: 0.46, blue: 1.00, alpha: 0.72),
-                    CGColor(red: 1.00, green: 0.17, blue: 0.32, alpha: 0.56),
-                ]
-            )
-        case .horizon:
-            return (
-                CGColor(red: 0.020, green: 0.006, blue: 0.025, alpha: 1),
-                [
-                    CGColor(red: 1.00, green: 0.13, blue: 0.07, alpha: 0.78),
-                    CGColor(red: 1.00, green: 0.50, blue: 0.06, alpha: 0.66),
-                    CGColor(red: 0.43, green: 0.07, blue: 0.78, alpha: 0.58),
-                ]
-            )
-        case .tide:
-            return (
-                CGColor(red: 0.002, green: 0.012, blue: 0.035, alpha: 1),
-                [
-                    CGColor(red: 0.00, green: 0.34, blue: 0.70, alpha: 0.74),
-                    CGColor(red: 0.05, green: 0.72, blue: 0.82, alpha: 0.52),
-                    CGColor(red: 0.17, green: 0.10, blue: 0.68, alpha: 0.66),
-                ]
-            )
-        }
+private extension ProceduralRGBA {
+    var cgColor: CGColor {
+        CGColor(red: red, green: green, blue: blue, alpha: alpha)
     }
 }
 

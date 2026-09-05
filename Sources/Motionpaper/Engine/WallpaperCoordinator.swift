@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import MotionpaperCore
+import QuartzCore
 
 private final class ObserverBag: @unchecked Sendable {
     private let center: NotificationCenter
@@ -195,6 +196,7 @@ final class WallpaperCoordinator {
             !preferences.isPaused && inactivityReasons.isEmpty && !thermalPause && !reducedMotion
             && !lowPowerRest
         let rate = preferences.playbackSpeed
+        let hostTime = CACurrentMediaTime()
 
         for (id, source) in sources {
             if case .video(let video) = source {
@@ -212,7 +214,12 @@ final class WallpaperCoordinator {
             let nativeFPS = min(maxFPS, sourceLimit)
             let fps = preferences.energyProfile == .batterySaver ? min(30, nativeFPS) : nativeFPS
             let sourceIsHealthy = window.renderedWallpaperID.map { !failedSourceIDs.contains($0) } ?? true
-            window.renderer.setAnimation(active: active && sourceIsHealthy, frameRateLimit: fps)
+            window.renderer.setAnimation(
+                active: active && sourceIsHealthy,
+                frameRateLimit: fps,
+                playbackRate: rate,
+                hostTime: hostTime
+            )
         }
 
         if let failure = lastPlaybackFailure {

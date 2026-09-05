@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-5b5bd6"></a>
 </p>
 
-Motionpaper turns a local video into a silent, continuously looping desktop wallpaper. It is designed for the details that make a wallpaper utility disappear into the Mac: independent crops on every display, synchronized playback, click-through desktop windows, sensible power behavior, and no surprise appearance in Control Center's **Now Playing** panel.
+Motionpaper turns a built-in scene or local video into a silent, continuously looping desktop wallpaper. It is designed for the details that make a wallpaper utility disappear into the Mac: independent crops on every display, synchronized playback, click-through desktop windows, sensible power behavior, and no surprise appearance in Control Center's **Now Playing** panel.
 
 By default, the configured macOS wallpaper stays untouched underneath Motionpaper. Quit the app and the ordinary desktop returns immediately. An explicitly enabled, Tahoe-only native Lock Screen experiment is the exception: it temporarily registers the selected video with the current user's private Aerial wallpaper store, with backups and guarded restoration.
 
@@ -25,7 +25,7 @@ By default, the configured macOS wallpaper stays untouched underneath Motionpape
 
 ## Highlights
 
-- **Native and efficient.** AVFoundation decoding—hardware-accelerated where the codec and Mac support it—feeds Metal-backed renderers; the same video shown on multiple displays shares one source pipeline.
+- **Native and efficient.** AVFoundation decoding—hardware-accelerated where the codec and Mac support it—and Core Image feed Metal-backed renderers; the same video shown on multiple displays shares one source pipeline.
 - **Correct on every display.** Each screen gets its own aspect-fill, fit, and focal-point transform. Motionpaper never stretches one giant canvas across the display arrangement.
 - **Silent by design.** Audio tracks are not rendered, media controls are not registered, and wallpaper playback stays out of Now Playing.
 - **Made for macOS desktops.** Wallpaper windows remain below icons and normal apps, ignore input, follow Spaces, and adapt to display hot-plugging and layout changes.
@@ -69,7 +69,7 @@ Motionpaper advertises MP4, MOV, and M4V files. H.264 and HEVC offer the broades
 
 ### Multiple displays
 
-“Same wallpaper on every display” means one synchronized video with an independent crop for each display. A 16:10 MacBook panel, a 16:9 external monitor, and a portrait display each receive a complete frame fitted to their own bounds. You can also unlink displays and assign a different video to each one.
+“Same wallpaper on every display” means one synchronized canonical frame with an independent crop for each display. A 16:10 MacBook panel, a 16:9 external monitor, and a portrait display each receive a complete frame fitted to their own bounds. Built-in scenes and videos follow the same rule. You can also unlink displays and assign a different wallpaper to each one.
 
 Display assignments survive rearrangement and reconnection. Newly seen displays inherit the all-display assignment; known displays recover their previous settings.
 

@@ -36,10 +36,10 @@ typealias AerialMediaProgressHandler = @Sendable (AerialMediaPreparationProgress
 
 struct AerialMediaPreparationConfiguration: Sendable {
     var maximumLongEdge = 3_840
-    var proceduralWidth = 1_920
-    var proceduralHeight = 1_080
+    var proceduralWidth = Int(ProceduralSceneGeometry.canonicalSize.width)
+    var proceduralHeight = Int(ProceduralSceneGeometry.canonicalSize.height)
     var proceduralFrameRate = 30
-    var proceduralDuration = 10.0
+    var proceduralDuration = ProceduralSceneGeometry.loopDuration
     var previewMaximumLongEdge = 1_280
 
     static let production = AerialMediaPreparationConfiguration()
@@ -416,7 +416,18 @@ private final class AerialMediaPreparationWorker {
             }
 
             let phase = Double(frameIndex) / Double(frameCount) * 2 * Double.pi
-            let image = try proceduralFrame(scene: scene, phase: phase, bounds: bounds)
+            let image: CIImage
+            do {
+                image = try ProceduralSceneImageRenderer.frame(
+                    scene: scene,
+                    phase: phase,
+                    bounds: bounds
+                )
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw AerialMediaPreparationError.renderingFailed(error.localizedDescription)
+            }
             context.render(image, to: pixelBuffer, bounds: bounds, colorSpace: colorSpace)
             let presentationTime = CMTime(value: Int64(frameIndex), timescale: Int32(frameRate))
             guard adaptor.append(pixelBuffer, withPresentationTime: presentationTime) else {
@@ -435,160 +446,6 @@ private final class AerialMediaPreparationWorker {
         writerContext.writer.endSession(atSourceTime: duration)
         try finish(writerContext)
         report(.encoding, phaseFraction: 1, overallFraction: 0.88, force: true)
-    }
-
-    private func proceduralFrame(
-        scene: ProceduralScene,
-        phase: Double,
-        bounds: CGRect
-    ) throws -> CIImage {
-        let palette = palette(for: scene)
-        var image = CIImage(color: palette.background).cropped(to: bounds)
-        let longEdge = max(bounds.width, bounds.height)
-
-        let backgroundEnd = CIColor(
-            red: max(0, palette.background.red * 0.34),
-            green: max(0, palette.background.green * 0.34),
-            blue: max(0, palette.background.blue * 0.34),
-            alpha: 1
-        )
-        image = try linearGradient(
-            point0: CGPoint(x: bounds.minX, y: bounds.maxY),
-            point1: CGPoint(x: bounds.maxX, y: bounds.minY),
-            color0: palette.background,
-            color1: backgroundEnd,
-            bounds: bounds
-        )
-
-        for (index, glowColor) in palette.glows.enumerated() {
-            let indexPhase = Double(index) * 2.094_395_102_39
-            let frequency = Double(index + 1)
-            let center = CGPoint(
-                x: bounds.midX + bounds.width * 0.38 * sin(phase * frequency + indexPhase),
-                y: bounds.midY + bounds.height * 0.40 * cos(phase * (frequency + 1) + indexPhase * 0.7)
-            )
-            let pulse = 0.5 + 0.5 * sin(phase * Double(index + 2) + indexPhase)
-            let radius = longEdge * (0.52 + Double(index) * 0.08 + pulse * 0.08)
-            let glow = try radialGradient(
-                center: center,
-                radius: radius,
-                innerColor: glowColor,
-                outerColor: CIColor(
-                    red: glowColor.red,
-                    green: glowColor.green,
-                    blue: glowColor.blue,
-                    alpha: 0
-                ),
-                bounds: bounds
-            )
-            image = try screenBlend(glow, over: image, bounds: bounds)
-
-            let ribbonDirection = phase * Double(index + 1) + indexPhase
-            let ribbonCenter = CGPoint(
-                x: bounds.midX + cos(ribbonDirection) * bounds.width * 0.16,
-                y: bounds.midY + sin(ribbonDirection) * bounds.height * 0.16
-            )
-            let normal = CGVector(dx: cos(ribbonDirection + .pi / 2), dy: sin(ribbonDirection + .pi / 2))
-            let ribbonHalfWidth = longEdge * (0.18 + Double(index) * 0.025)
-            let ribbon = try linearGradient(
-                point0: CGPoint(
-                    x: ribbonCenter.x - normal.dx * ribbonHalfWidth,
-                    y: ribbonCenter.y - normal.dy * ribbonHalfWidth
-                ),
-                point1: CGPoint(
-                    x: ribbonCenter.x + normal.dx * ribbonHalfWidth,
-                    y: ribbonCenter.y + normal.dy * ribbonHalfWidth
-                ),
-                color0: CIColor(
-                    red: glowColor.red,
-                    green: glowColor.green,
-                    blue: glowColor.blue,
-                    alpha: 0
-                ),
-                color1: CIColor(
-                    red: glowColor.red,
-                    green: glowColor.green,
-                    blue: glowColor.blue,
-                    alpha: glowColor.alpha * 0.16
-                ),
-                bounds: bounds
-            )
-            image = try screenBlend(ribbon, over: image, bounds: bounds)
-        }
-
-        guard let finishFilter = CIFilter(name: "CIColorControls") else {
-            throw AerialMediaPreparationError.renderingFailed("CIColorControls is unavailable")
-        }
-        finishFilter.setValue(image, forKey: kCIInputImageKey)
-        finishFilter.setValue(1.08, forKey: kCIInputSaturationKey)
-        finishFilter.setValue(1.025, forKey: kCIInputContrastKey)
-        guard let finishedImage = finishFilter.outputImage else {
-            throw AerialMediaPreparationError.renderingFailed("the color-finishing filter produced no image")
-        }
-
-        guard let vignette = CIFilter(name: "CIVignette") else {
-            throw AerialMediaPreparationError.renderingFailed("CIVignette is unavailable")
-        }
-        vignette.setValue(finishedImage, forKey: kCIInputImageKey)
-        vignette.setValue(0.66, forKey: kCIInputIntensityKey)
-        vignette.setValue(longEdge * 0.76, forKey: kCIInputRadiusKey)
-        guard let result = vignette.outputImage else {
-            throw AerialMediaPreparationError.renderingFailed("the vignette filter produced no image")
-        }
-        return result.cropped(to: bounds)
-    }
-
-    private func linearGradient(
-        point0: CGPoint,
-        point1: CGPoint,
-        color0: CIColor,
-        color1: CIColor,
-        bounds: CGRect
-    ) throws -> CIImage {
-        guard let filter = CIFilter(name: "CILinearGradient") else {
-            throw AerialMediaPreparationError.renderingFailed("CILinearGradient is unavailable")
-        }
-        filter.setValue(CIVector(cgPoint: point0), forKey: "inputPoint0")
-        filter.setValue(CIVector(cgPoint: point1), forKey: "inputPoint1")
-        filter.setValue(color0, forKey: "inputColor0")
-        filter.setValue(color1, forKey: "inputColor1")
-        guard let output = filter.outputImage else {
-            throw AerialMediaPreparationError.renderingFailed("a linear gradient produced no image")
-        }
-        return output.cropped(to: bounds)
-    }
-
-    private func radialGradient(
-        center: CGPoint,
-        radius: CGFloat,
-        innerColor: CIColor,
-        outerColor: CIColor,
-        bounds: CGRect
-    ) throws -> CIImage {
-        guard let filter = CIFilter(name: "CIRadialGradient") else {
-            throw AerialMediaPreparationError.renderingFailed("CIRadialGradient is unavailable")
-        }
-        filter.setValue(CIVector(cgPoint: center), forKey: kCIInputCenterKey)
-        filter.setValue(0, forKey: "inputRadius0")
-        filter.setValue(radius, forKey: "inputRadius1")
-        filter.setValue(innerColor, forKey: "inputColor0")
-        filter.setValue(outerColor, forKey: "inputColor1")
-        guard let output = filter.outputImage else {
-            throw AerialMediaPreparationError.renderingFailed("a radial gradient produced no image")
-        }
-        return output.cropped(to: bounds)
-    }
-
-    private func screenBlend(_ foreground: CIImage, over background: CIImage, bounds: CGRect) throws -> CIImage {
-        guard let filter = CIFilter(name: "CIScreenBlendMode") else {
-            throw AerialMediaPreparationError.renderingFailed("CIScreenBlendMode is unavailable")
-        }
-        filter.setValue(foreground, forKey: kCIInputImageKey)
-        filter.setValue(background, forKey: kCIInputBackgroundImageKey)
-        guard let output = filter.outputImage else {
-            throw AerialMediaPreparationError.renderingFailed("gradient compositing produced no image")
-        }
-        return output.cropped(to: bounds)
     }
 
     private func makeVideoComposition(
@@ -891,47 +748,11 @@ private final class AerialMediaPreparationWorker {
         value - value % 2
     }
 
-    private func palette(for scene: ProceduralScene) -> AerialScenePalette {
-        switch scene {
-        case .aurora:
-            return AerialScenePalette(
-                background: CIColor(red: 0.008, green: 0.010, blue: 0.052, alpha: 1),
-                glows: [
-                    CIColor(red: 0.36, green: 0.07, blue: 0.92, alpha: 0.86),
-                    CIColor(red: 0.02, green: 0.46, blue: 1.00, alpha: 0.72),
-                    CIColor(red: 1.00, green: 0.17, blue: 0.32, alpha: 0.56),
-                ]
-            )
-        case .horizon:
-            return AerialScenePalette(
-                background: CIColor(red: 0.020, green: 0.006, blue: 0.025, alpha: 1),
-                glows: [
-                    CIColor(red: 1.00, green: 0.13, blue: 0.07, alpha: 0.78),
-                    CIColor(red: 1.00, green: 0.50, blue: 0.06, alpha: 0.66),
-                    CIColor(red: 0.43, green: 0.07, blue: 0.78, alpha: 0.58),
-                ]
-            )
-        case .tide:
-            return AerialScenePalette(
-                background: CIColor(red: 0.002, green: 0.012, blue: 0.035, alpha: 1),
-                glows: [
-                    CIColor(red: 0.00, green: 0.34, blue: 0.70, alpha: 0.74),
-                    CIColor(red: 0.05, green: 0.72, blue: 0.82, alpha: 0.52),
-                    CIColor(red: 0.17, green: 0.10, blue: 0.68, alpha: 0.66),
-                ]
-            )
-        }
-    }
 }
 
 private struct VideoWriterContext {
     let writer: AVAssetWriter
     let input: AVAssetWriterInput
-}
-
-private struct AerialScenePalette {
-    let background: CIColor
-    let glows: [CIColor]
 }
 
 private final class UncheckedSendableBox<Value>: @unchecked Sendable {
