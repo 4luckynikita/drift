@@ -35,7 +35,7 @@ body:
     attributes:
       label: Motionpaper version
       description: Use the About view or release tag. Include the commit for a source build.
-      placeholder: "1.0.0"
+      placeholder: "1.1.0"
     validations:
       required: true
 

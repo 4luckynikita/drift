@@ -51,7 +51,7 @@ if (( ${#sources[@]} == 0 )); then
     exit 66
 fi
 
-VERSION="${MOTIONPAPER_VERSION:-1.0.0}"
+VERSION="${MOTIONPAPER_VERSION:-1.1.0}"
 BUILD_NUMBER="${MOTIONPAPER_BUILD_NUMBER:-1}"
 if [[ ! "${VERSION}" =~ ^[0-9]+([.][0-9]+){0,2}$ ]]; then
     printf 'error: invalid Motionpaper version %s\n' "${VERSION}" >&2

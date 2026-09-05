@@ -38,7 +38,7 @@ body:
     attributes:
       label: Environment
       description: Motionpaper version, macOS version, and Mac chip. Do not include a serial number.
-      placeholder: "Motionpaper 1.0.0, macOS 26.5.1, M3 Pro"
+      placeholder: "Motionpaper 1.1.0, macOS 26.5.1, M3 Pro"
     validations:
       required: true
 

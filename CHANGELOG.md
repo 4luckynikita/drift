@@ -6,14 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-09-05
+
 ### Added
 
-- Opt-in native Aerial integration for imported videos and built-in scenes on macOS Tahoe, designed to supply the system wallpaper path used by immediate Lock Screen presentation without intercepting lock input or changing authentication policy.
+- A local custom-gradient studio with blank and built-in starting presets, exact live previews, RGB/hex editing, one to eight configurable color fields, saved motion controls, and deterministic motion seeds.
+- Independent per-display scene zoom, with linked displays now sharing wallpaper selection while retaining their own crop, focal point, and zoom.
+- Exact generated compatibility movies for procedural wallpapers in the public screen-saver companion.
+- Opt-in native Aerial integration for imported videos, built-in scenes, and saved custom gradients on macOS Tahoe, designed to supply the system wallpaper path used by immediate Lock Screen presentation without intercepting lock input or changing authentication policy.
 - Native registration that remains passive during lock and unlock transitions, leaving screen-saver lifecycle management to macOS without intercepting input or restarting wallpaper processes at lock time.
 - A complete native Lock Screen safety and recovery guide covering every per-user file, rollback behavior, unsupported login surfaces, and the feature's private research provenance.
 
 ### Fixed
 
+- Correct the procedural vignette's Core Image radius units and soften radial falloff so large 16:9 displays no longer expose a giant circular mask.
+- Use one canonical procedural renderer for desktop windows, app previews, legacy screen-saver media, and native Aerial preparation.
+- Make Fill/Fit, focal-point, and zoom framing work for procedural wallpapers as well as videos.
+- Stop display-link ticks for fully static gradients and coalesce paused preview updates into a single render.
+- Cancel superseded legacy compatibility preparation, clean only ownership-marked abandoned workspaces, and reuse one validated procedural derivative when native and screen-saver integrations request identical media.
+- Preserve the visible global crop when migrating older linked-display settings and repair malformed gradient field identifiers deterministically so unchanged media is not regenerated after relaunch.
 - Encode and validate the HEVC temporal-layer metadata required by Tahoe's native Aerial player, preventing the first unlock from poisoning subsequent Lock Screen playback.
 - Prevent a successful native activation from being reported as failed when `WallpaperAgent` respawns during watchdog cleanup; success now requires independent verification of a fresh trusted agent and the expected committed state.
 - Finish post-commit wallpaper-service convergence after a quit or task cancellation so a completed native transaction cannot be surfaced as an interrupted failure.
@@ -51,5 +62,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Universal release build support for Apple silicon and Intel Macs.
 - Local-only privacy model with no account, analytics, telemetry, or media upload.
 
-[Unreleased]: https://github.com/4luckynikita/motionpaper/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/4luckynikita/motionpaper/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/4luckynikita/motionpaper/releases/tag/v1.1.0
 [1.0.0]: https://github.com/4luckynikita/motionpaper/releases/tag/v1.0.0
