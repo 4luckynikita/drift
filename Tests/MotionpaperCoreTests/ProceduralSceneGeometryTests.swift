@@ -170,6 +170,24 @@ final class ProceduralSceneGeometryTests: XCTestCase {
         }
     }
 
+    func testReducedMotionRibbonDirectionsRemainContinuous() {
+        var definition = ProceduralScene.aurora.definition
+        definition.motionAmount = 0.5
+        var previous = ProceduralSceneGeometry.sample(phase: 0, definition: definition)
+
+        for step in 1...1_440 {
+            let phase = Double(step) / 1_440 * 2 * Double.pi
+            let current = ProceduralSceneGeometry.sample(phase: phase, definition: definition)
+            for (old, new) in zip(previous.glows, current.glows) {
+                let dot =
+                    old.ribbonDirection.dx * new.ribbonDirection.dx
+                    + old.ribbonDirection.dy * new.ribbonDirection.dy
+                XCTAssertGreaterThan(dot, 0.99)
+            }
+            previous = current
+        }
+    }
+
     func testDefinitionSpeedChangesLoopDurationWithoutBreakingSeam() {
         var definition = ProceduralScene.aurora.definition
         definition.motionSpeed = 2.5

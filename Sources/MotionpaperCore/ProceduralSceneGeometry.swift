@@ -318,6 +318,8 @@ public enum ProceduralSceneGeometry {
             let ribbonDirection = interpolatedRibbonDirection(
                 restingAngle: indexPhase + .pi / 2,
                 movingAngle: ribbonAngle + .pi / 2,
+                phase: phase,
+                frequency: ribbonFrequency,
                 motionAmount: motionAmount
             )
 
@@ -357,6 +359,8 @@ public enum ProceduralSceneGeometry {
     private static func interpolatedRibbonDirection(
         restingAngle: Double,
         movingAngle: Double,
+        phase: Double,
+        frequency: Double,
         motionAmount: Double
     ) -> CGVector {
         if motionAmount <= 0 {
@@ -367,15 +371,12 @@ public enum ProceduralSceneGeometry {
             return CGVector(dx: cos(movingAngle), dy: sin(movingAngle))
         }
 
-        let resting = CGVector(dx: cos(restingAngle), dy: sin(restingAngle))
-        let moving = CGVector(dx: cos(movingAngle), dy: sin(movingAngle))
-        let mixed = CGVector(
-            dx: resting.dx * (1 - motionAmount) + moving.dx * motionAmount,
-            dy: resting.dy * (1 - motionAmount) + moving.dy * motionAmount
-        )
-        let magnitude = hypot(mixed.dx, mixed.dy)
-        guard magnitude > 1e-12 else { return resting }
-        return CGVector(dx: mixed.dx / magnitude, dy: mixed.dy / magnitude)
+        // Unit-vector interpolation becomes singular when two directions are
+        // opposite at 50% motion. A bounded angular oscillation gives reduced
+        // motion a continuous, normalized and still perfectly looping path.
+        let reducedAngle =
+            restingAngle + sin(phase * frequency) * Double.pi * motionAmount
+        return CGVector(dx: cos(reducedAngle), dy: sin(reducedAngle))
     }
 }
 
