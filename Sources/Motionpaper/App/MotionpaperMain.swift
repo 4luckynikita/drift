@@ -13,6 +13,9 @@ enum MotionpaperMain {
         if arguments.contains("--self-test") {
             Darwin.exit(SelfTest.run())
         }
+        if arguments.contains("--benchmark-gradients") {
+            Darwin.exit(ProceduralRenderBenchmark.run())
+        }
         if let path = value(after: "--video-self-test", in: arguments) {
             runAsyncCommand { await SelfTest.runVideo(at: URL(fileURLWithPath: path)) }
         }

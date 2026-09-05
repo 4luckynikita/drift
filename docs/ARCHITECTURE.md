@@ -253,6 +253,15 @@ Pure logic tests cover per-display crop/zoom transforms, focal-point clamping, s
 
 The packaged executable also has self-test and synthetic-video decode smoke-test paths for release validation. Pure native-integration tests use isolated directory trees and mutation checkpoints to cover schema rejection, ownership collisions, atomic commit, rollback, update, and conditional restoration without touching live wallpaper data. These tests do not establish real Lock Screen behavior.
 
+The procedural renderer has a separate, state-free developer performance gate:
+
+```sh
+make build
+build/Release/Motionpaper.app/Contents/MacOS/Motionpaper --benchmark-gradients
+```
+
+It synchronously renders 3-, 6-, and 8-field scenes into three private 1920x1080 Metal textures, reports throughput, and verifies that each per-display filter workspace stops growing after warm-up. The measurements are informational because display hardware, thermal state, and concurrent load vary; the command deliberately enforces no hardware-speed threshold and never initializes the user's wallpaper state.
+
 Manual tests remain required for compositor/window-level behavior, Spaces, Stage Manager, Now Playing exclusion, hardware decode, ProMotion, power measurements, display hot-plugging, the system screen-saver host, and every native Aerial presentation path. Native testing must separately record immediate lock, Touch ID/power, lid wake, subsequent locks after cache reuse, multiple displays, disable/restore, a later user wallpaper choice, and process interruption during activation. The isolated suite models process interruption; crash-consistent persistence across sudden power loss has not been established and is not a claimed guarantee.
 
 The supported developer commands are:

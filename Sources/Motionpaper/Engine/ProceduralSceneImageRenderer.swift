@@ -26,7 +26,7 @@ enum ProceduralSceneRenderingError: LocalizedError {
 /// Per-consumer Core Image filter storage. CIFilter construction is expensive
 /// enough to matter at 120 Hz with eight fields, while sharing mutable filters
 /// across displays or the background Aerial encoder would be unsafe. Each live
-/// view and each encoder worker owns one workspace and reuses its 34 maximum
+/// view and each encoder worker owns one workspace and reuses its 35 maximum
 /// filter instances after `setDefaults()` resets retained input graphs.
 final class ProceduralSceneRenderWorkspace {
     private var linearGradients: [CIFilter] = []
@@ -34,6 +34,14 @@ final class ProceduralSceneRenderWorkspace {
     private var screenBlends: [CIFilter] = []
     private var colorControls: CIFilter?
     private var vignette: CIFilter?
+
+    /// Exposed internally for the developer performance gate. A warm workspace
+    /// must reach a stable count instead of constructing filters every frame.
+    var allocatedFilterCount: Int {
+        linearGradients.count + radialGradients.count + screenBlends.count
+            + (colorControls == nil ? 0 : 1)
+            + (vignette == nil ? 0 : 1)
+    }
 
     func linearGradient(at index: Int) throws -> CIFilter {
         try Self.filter(named: "CILinearGradient", at: index, in: &linearGradients)
