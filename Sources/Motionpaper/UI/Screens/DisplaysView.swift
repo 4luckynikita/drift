@@ -111,6 +111,9 @@ private struct DisplayDiagram: View {
 private struct DisplayCard: View {
     let display: DisplaySnapshot
     @ObservedObject var model: AppModel
+    @State private var focalPointHasUnpersistedChange = false
+    @State private var focalPointPersistenceTask: Task<Void, Never>?
+    @State private var zoomHasUnpersistedChange = false
     @State private var zoomPersistenceTask: Task<Void, Never>?
 
     private var assignment: DisplayAssignment { model.assignment(for: display.id) }
@@ -183,10 +186,8 @@ private struct DisplayCard: View {
                         Text("Focal point").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         FocalPointControl(
                             point: assignment.focalPoint,
-                            onChange: {
-                                model.setFocalPoint($0, displayID: display.id, persistChange: false)
-                            },
-                            onCommit: { model.setFocalPoint($0, displayID: display.id) }
+                            onChange: { updateFocalPoint($0) },
+                            onCommit: { commitFocalPoint($0) }
                         )
                         .frame(height: 42)
                     }
@@ -228,11 +229,58 @@ private struct DisplayCard: View {
             }
             .padding(18)
         }
-        .onDisappear { commitPendingZoom() }
+        .onDisappear {
+            commitPendingFocalPoint()
+            commitPendingZoom()
+        }
+    }
+
+    private func updateFocalPoint(_ point: NormalizedPoint) {
+        model.setFocalPoint(point, displayID: display.id, persistChange: false)
+        focalPointHasUnpersistedChange = true
+        focalPointPersistenceTask?.cancel()
+        focalPointPersistenceTask = Task { @MainActor in
+            do {
+                try await Task.sleep(nanoseconds: 300_000_000)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            focalPointPersistenceTask = nil
+            persistCurrentFocalPoint()
+        }
+    }
+
+    private func commitFocalPoint(_ point: NormalizedPoint) {
+        focalPointPersistenceTask?.cancel()
+        focalPointPersistenceTask = nil
+        guard
+            focalPointHasUnpersistedChange
+                || model.assignment(for: display.id).focalPoint != point
+        else { return }
+        focalPointHasUnpersistedChange = false
+        model.setFocalPoint(point, displayID: display.id)
+    }
+
+    private func commitPendingFocalPoint() {
+        guard focalPointHasUnpersistedChange else { return }
+        focalPointPersistenceTask?.cancel()
+        focalPointPersistenceTask = nil
+        persistCurrentFocalPoint()
+    }
+
+    private func persistCurrentFocalPoint() {
+        guard focalPointHasUnpersistedChange else { return }
+        focalPointHasUnpersistedChange = false
+        model.setFocalPoint(
+            model.assignment(for: display.id).focalPoint,
+            displayID: display.id
+        )
     }
 
     private func updateZoom(_ zoom: Double) {
         model.setZoom(zoom, displayID: display.id, persistChange: false)
+        zoomHasUnpersistedChange = true
         zoomPersistenceTask?.cancel()
         zoomPersistenceTask = Task { @MainActor in
             do {
@@ -249,21 +297,25 @@ private struct DisplayCard: View {
     private func commitZoom() {
         zoomPersistenceTask?.cancel()
         zoomPersistenceTask = nil
+        guard zoomHasUnpersistedChange else { return }
         persistCurrentZoom()
     }
 
     private func commitPendingZoom() {
-        guard zoomPersistenceTask != nil else { return }
+        guard zoomHasUnpersistedChange else { return }
         commitZoom()
     }
 
     private func resetZoom() {
         zoomPersistenceTask?.cancel()
         zoomPersistenceTask = nil
+        zoomHasUnpersistedChange = false
         model.setZoom(1, displayID: display.id)
     }
 
     private func persistCurrentZoom() {
+        guard zoomHasUnpersistedChange else { return }
+        zoomHasUnpersistedChange = false
         model.setZoom(
             model.assignment(for: display.id).zoom,
             displayID: display.id
