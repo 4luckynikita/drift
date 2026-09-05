@@ -282,6 +282,8 @@ public struct PersistedState: Codable, Equatable, Sendable {
     /// also the trust boundary for persisted numeric and referential values.
     public func repaired() -> PersistedState {
         var result = self
+        let usedLegacyLinkedDisplaySemantics =
+            schemaVersion < 2 && preferences.linkDisplays
         result.schemaVersion = Self.currentSchemaVersion
 
         var seen = Set(WallpaperItem.builtIns.map(\.id))
@@ -312,6 +314,16 @@ public struct PersistedState: Codable, Equatable, Sendable {
             var repaired = assignment.repaired()
             if !validIDs.contains(repaired.wallpaperID) {
                 repaired.wallpaperID = result.globalAssignment.wallpaperID
+            }
+            // Before schema 2, linked displays used every property from the global
+            // assignment. Copy that visible framing into each known display so the
+            // upgrade to independently adjustable framing cannot resurrect stale
+            // per-display crop settings.
+            if usedLegacyLinkedDisplaySemantics {
+                repaired.scaleMode = result.globalAssignment.scaleMode
+                repaired.focalPoint = result.globalAssignment.focalPoint
+                repaired.fitBackgroundHex = result.globalAssignment.fitBackgroundHex
+                repaired.zoom = result.globalAssignment.zoom
             }
             return repaired
         }

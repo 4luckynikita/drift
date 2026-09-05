@@ -116,4 +116,49 @@ final class StateStoreTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: store.stateURL.path))
         XCTAssertEqual(try Data(contentsOf: store.stateURL), state)
     }
+
+    func testVersionOneLinkedDisplaysInheritGlobalFraming() throws {
+        let store = StateStore(directoryURL: temporaryDirectory)
+        let state = Data(
+            """
+            {
+              "schemaVersion": 1,
+              "importedWallpapers": [],
+              "globalAssignment": {
+                "wallpaperID": "\(WallpaperItem.horizonID.uuidString)",
+                "scaleMode": "fit",
+                "focalPoint": { "x": 0.35, "y": 0.65 },
+                "fitBackgroundHex": "AABBCC"
+              },
+              "displayAssignments": {
+                "legacy-display": {
+                  "wallpaperID": "\(WallpaperItem.tideID.uuidString)",
+                  "scaleMode": "fill",
+                  "focalPoint": { "x": 0.1, "y": 0.9 },
+                  "fitBackgroundHex": "112233"
+                }
+              },
+              "preferences": {
+                "energyProfile": "automatic",
+                "playbackSpeed": 1.0,
+                "linkDisplays": true,
+                "honorReduceMotion": true,
+                "launchAtLogin": false,
+                "isPaused": false
+              },
+              "didCompleteOnboarding": true
+            }
+            """.utf8)
+        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+        try state.write(to: store.stateURL)
+
+        let migrated = try store.load()
+        let display = try XCTUnwrap(migrated.displayAssignments["legacy-display"])
+
+        XCTAssertEqual(display.wallpaperID, WallpaperItem.tideID)
+        XCTAssertEqual(display.scaleMode, migrated.globalAssignment.scaleMode)
+        XCTAssertEqual(display.focalPoint, migrated.globalAssignment.focalPoint)
+        XCTAssertEqual(display.fitBackgroundHex, migrated.globalAssignment.fitBackgroundHex)
+        XCTAssertEqual(display.zoom, migrated.globalAssignment.zoom)
+    }
 }
