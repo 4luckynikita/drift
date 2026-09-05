@@ -78,6 +78,10 @@ Display assignments survive rearrangement and reconnection. Linking displays syn
 
 Choose **New Gradient** in the Library to start from a blank canvas, Aurora, Afterglow, or Moon Tide. Built-ins are immutable templates: **Customize Preset** creates a separate library item that can be edited, duplicated, renamed, or removed without changing the original.
 
+<p align="center">
+  <img src="docs/images/motionpaper-gradient-studio.png" width="960" alt="Motionpaper Gradient Studio editing a four-field custom wallpaper with an exact live preview">
+</p>
+
 Each custom gradient stores its background, one to eight moving color fields, field strength and spread, overall field scale, motion amount, motion speed, and deterministic motion seed directly in Motionpaper's local settings. Six fields is the recommended practical maximum for battery-friendly multi-display use; fields seven and eight are available for more complex compositions. The editor keeps changes in a private draft until **Save** or **Save & Apply**, so moving a slider cannot repeatedly rebuild an active Lock Screen copy.
 
 The saved gradient speed is part of the wallpaper and therefore carries into generated screen-saver and native Lock Screen media. The separate Playback speed setting is a desktop-wide multiplier for temporarily speeding up or slowing down all live wallpaper playback.

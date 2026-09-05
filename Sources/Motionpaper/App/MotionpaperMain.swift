@@ -28,6 +28,15 @@ enum MotionpaperMain {
         if let path = value(after: "--render-readme-screenshot", in: arguments) {
             runAsyncCommand { await SelfTest.renderScreenshot(to: URL(fileURLWithPath: path)) }
         }
+        if arguments.contains("--render-gradient-editor-screenshot") {
+            guard let path = value(after: "--render-gradient-editor-screenshot", in: arguments) else {
+                fputs("--render-gradient-editor-screenshot requires an output path.\n", stderr)
+                Darwin.exit(64)
+            }
+            runAsyncCommand {
+                await SelfTest.renderGradientEditorScreenshot(to: URL(fileURLWithPath: path))
+            }
+        }
 
         let application = NSApplication.shared
         let delegate = AppDelegate()
@@ -241,14 +250,111 @@ private enum SelfTest {
     static func renderScreenshot(to url: URL) async -> Int32 {
         let temporaryState = FileManager.default.temporaryDirectory
             .appendingPathComponent("Motionpaper-Screenshot-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temporaryState) }
         let store = StateStore(directoryURL: temporaryState)
         try? store.save(PersistedState(didCompleteOnboarding: true))
         let model = AppModel(store: store, initialPlaybackStatus: .playing)
         model.selectedSection = .library
 
-        let size = CGSize(width: 1_080, height: 700)
         let rootView = StudioView(model: model, showOnboarding: {})
             .environment(\.controlActiveState, .key)
+        return await captureScreenshot(
+            rootView,
+            size: CGSize(width: 1_080, height: 700),
+            to: url,
+            label: "README"
+        )
+    }
+
+    @MainActor
+    static func renderGradientEditorScreenshot(to url: URL) async -> Int32 {
+        let configuration = GradientEditorConfiguration(
+            replacingItemID: nil,
+            title: "Prism Drift",
+            definition: showcaseGradientDefinition,
+            originLabel: "Four-field custom gradient · created locally",
+            honorReduceMotion: false
+        )
+        let rootView = GradientEditorView(configuration: configuration) { _, _, _ in }
+            .environment(\.controlActiveState, .key)
+        return await captureScreenshot(
+            rootView,
+            size: CGSize(width: 1_120, height: 800),
+            to: url,
+            label: "Gradient editor",
+            animationLeadIn: 2.75
+        )
+    }
+
+    private static var showcaseGradientDefinition: ProceduralGradientDefinition {
+        ProceduralGradientDefinition(
+            background: ProceduralRGBA(
+                red: 0.012,
+                green: 0.020,
+                blue: 0.070,
+                alpha: 1
+            ),
+            fields: [
+                ProceduralGradientField(
+                    id: UUID(uuidString: "52D67288-37F4-4E70-A69E-000000000001")!,
+                    color: ProceduralRGBA(
+                        red: 0.36,
+                        green: 0.07,
+                        blue: 0.92,
+                        alpha: 1
+                    ),
+                    strength: 0.52,
+                    spread: 0.82
+                ),
+                ProceduralGradientField(
+                    id: UUID(uuidString: "52D67288-37F4-4E70-A69E-000000000002")!,
+                    color: ProceduralRGBA(
+                        red: 0,
+                        green: 0.62,
+                        blue: 1,
+                        alpha: 1
+                    ),
+                    strength: 0.62,
+                    spread: 0.84
+                ),
+                ProceduralGradientField(
+                    id: UUID(uuidString: "52D67288-37F4-4E70-A69E-000000000003")!,
+                    color: ProceduralRGBA(
+                        red: 1,
+                        green: 0.17,
+                        blue: 0.32,
+                        alpha: 1
+                    ),
+                    strength: 0.48,
+                    spread: 0.82
+                ),
+                ProceduralGradientField(
+                    id: UUID(uuidString: "52D67288-37F4-4E70-A69E-000000000004")!,
+                    color: ProceduralRGBA(
+                        red: 1,
+                        green: 0.50,
+                        blue: 0.06,
+                        alpha: 1
+                    ),
+                    strength: 0.50,
+                    spread: 0.80
+                ),
+            ],
+            motionSpeed: 0.90,
+            motionAmount: 1.05,
+            fieldScale: 0.90,
+            motionSeed: 0
+        )
+    }
+
+    @MainActor
+    private static func captureScreenshot<Content: View>(
+        _ rootView: Content,
+        size: CGSize,
+        to url: URL,
+        label: String,
+        animationLeadIn: TimeInterval = 0
+    ) async -> Int32 {
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = CGRect(origin: .zero, size: size)
         hostingView.appearance = NSAppearance(named: .darkAqua)
@@ -267,12 +373,9 @@ private enum SelfTest {
         // still has a prohibited activation policy and never takes focus.
         window.center()
         window.orderFrontRegardless()
-        defer {
-            window.close()
-            try? FileManager.default.removeItem(at: temporaryState)
-        }
+        defer { window.close() }
 
-        let previewDeadline = Date().addingTimeInterval(3)
+        let discoveryDeadline = Date().addingTimeInterval(3)
         var visibleRenderers: [WallpaperRenderView] = []
         repeat {
             hostingView.layoutSubtreeIfNeeded()
@@ -280,7 +383,33 @@ private enum SelfTest {
             visibleRenderers = descendantRenderers(in: hostingView).filter {
                 $0.bounds.width > 1 && $0.bounds.height > 1
             }
-            // README capture is intentionally still. CAMetalLayer contents are
+            if !visibleRenderers.isEmpty { break }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        } while Date() < discoveryDeadline
+
+        guard !visibleRenderers.isEmpty else {
+            fputs("\(label) screenshot failed: no procedural preview was laid out.\n", stderr)
+            return 1
+        }
+
+        if animationLeadIn > 0 {
+            hostingView.displayIfNeeded()
+            window.displayIfNeeded()
+            CATransaction.flush()
+            try? await Task.sleep(
+                nanoseconds: UInt64((animationLeadIn * 1_000_000_000).rounded())
+            )
+        }
+
+        let freezeHostTime = CACurrentMediaTime()
+        let previewDeadline = Date().addingTimeInterval(3)
+        repeat {
+            hostingView.layoutSubtreeIfNeeded()
+            hostingView.displayIfNeeded()
+            visibleRenderers = descendantRenderers(in: hostingView).filter {
+                $0.bounds.width > 1 && $0.bounds.height > 1
+            }
+            // Documentation captures are intentionally still. CAMetalLayer contents are
             // not guaranteed to participate in AppKit's offscreen cacheDisplay,
             // so explicitly request each renderer's exact one-frame CGImage
             // presentation even when that preview normally animates.
@@ -289,7 +418,7 @@ private enum SelfTest {
                     active: false,
                     frameRateLimit: 1,
                     playbackRate: 1,
-                    hostTime: CACurrentMediaTime()
+                    hostTime: freezeHostTime
                 )
             }
             if !visibleRenderers.isEmpty,
@@ -307,7 +436,7 @@ private enum SelfTest {
                 $0.hasPausedSnapshot && $0.pausedSnapshotHasColorVariation
             })
         else {
-            fputs("README screenshot failed: a procedural preview was blank.\n", stderr)
+            fputs("\(label) screenshot failed: a procedural preview was blank.\n", stderr)
             return 1
         }
 
@@ -325,7 +454,7 @@ private enum SelfTest {
             bitmap = try await ScreenshotWindowCapture.bitmap(of: window)
         } catch {
             fputs(
-                "Could not capture the README screenshot window: \(error.localizedDescription)\n",
+                "Could not capture the \(label.lowercased()) screenshot window: \(error.localizedDescription)\n",
                 stderr
             )
             return 1
@@ -346,13 +475,13 @@ private enum SelfTest {
                 )
             }
             fputs(
-                "README screenshot failed: the final AppKit bitmap was clipped or contained a flat procedural preview.\n",
+                "\(label) screenshot failed: the final AppKit bitmap was clipped or contained a flat procedural preview.\n",
                 stderr
             )
             return 1
         }
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
-            fputs("Could not encode the README screenshot.\n", stderr)
+            fputs("Could not encode the \(label.lowercased()) screenshot.\n", stderr)
             return 1
         }
 
@@ -360,10 +489,13 @@ private enum SelfTest {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: url, options: .atomic)
-            print("Rendered README screenshot: \(url.path)")
+            print("Rendered \(label.lowercased()) screenshot: \(url.path)")
             return 0
         } catch {
-            fputs("Could not write the README screenshot: \(error.localizedDescription)\n", stderr)
+            fputs(
+                "Could not write the \(label.lowercased()) screenshot: \(error.localizedDescription)\n",
+                stderr
+            )
             return 1
         }
     }
