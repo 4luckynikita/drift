@@ -6,7 +6,18 @@ import MotionpaperCore
 
 enum NativeLockScreenAvailability: Equatable {
     case supported
+    /// A Tahoe build nobody has checked by hand. Activation is allowed: the
+    /// structural checks still refuse unfamiliar wallpaper files, and the
+    /// originals are backed up before anything changes.
+    case untested(String)
     case unsupported(String)
+
+    var allowsActivation: Bool {
+        switch self {
+        case .supported, .untested: true
+        case .unsupported: false
+        }
+    }
 }
 
 enum NativeLockScreenOperation: Equatable {
@@ -52,7 +63,7 @@ final class NativeLockScreenManager: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .unsupportedOperatingSystem(let version):
-                "Native Lock Screen activation is allowlisted only on macOS Tahoe 26.5.1 (build 25F80). This Mac reports \(version); restore remains available for an existing installation."
+                "Native Lock Screen needs macOS Tahoe 26 or later. This Mac runs \(version). An existing setup can still be restored."
             case .operationInProgress:
                 "Another Native Lock Screen operation is still finishing."
             case .wallpaperServiceReloadFailed(let name, let status):
@@ -162,20 +173,49 @@ final class NativeLockScreenManager: ObservableObject {
             backupDirectoryURL: backupURL
         )
 
-        if operatingSystemVersion.majorVersion == 26,
-            operatingSystemVersion.minorVersion == 5,
-            operatingSystemVersion.patchVersion == 1,
-            resolvedOperatingSystemBuild == "25F80"
-        {
+        let version = Self.versionDescription(operatingSystemVersion, build: resolvedOperatingSystemBuild)
+        if Self.testedBuilds.contains(resolvedOperatingSystemBuild) {
             availability = .supported
+        } else if operatingSystemVersion.majorVersion >= 26 {
+            availability = .untested(version)
         } else {
-            availability = .unsupported(
-                "Activation is allowlisted only for the audited macOS Tahoe 26.5.1 build 25F80 layout. This Mac reports \(Self.versionDescription(operatingSystemVersion, build: resolvedOperatingSystemBuild)). Existing installations can still be restored."
-            )
+            availability = .unsupported("Needs macOS Tahoe 26 or later. This Mac runs \(version).")
         }
 
         removeAbandonedPreparedMedia()
     }
+
+    private var catalogTimer: Timer?
+    private var lastCatalogSignature: String?
+
+    /// Calls `onChange` when macOS rewrites its Aerial catalog. A one-minute
+    /// stat survives the catalog folder being replaced, which a file watcher
+    /// on the old folder would not.
+    func watchCatalog(onChange: @escaping @MainActor () -> Void) {
+        catalogTimer?.invalidate()
+        lastCatalogSignature = catalogSignature()
+        catalogTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let signature = self.catalogSignature()
+                guard signature != self.lastCatalogSignature else { return }
+                self.lastCatalogSignature = signature
+                onChange()
+            }
+        }
+    }
+
+    private func catalogSignature() -> String? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: paths.manifestURL.path) else {
+            return nil
+        }
+        return
+            "\(attributes[.systemFileNumber] ?? "")-\((attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+    }
+
+    /// macOS builds where the private wallpaper-store layout was checked by
+    /// hand. Activation fails closed everywhere else.
+    static let testedBuilds: Set<String> = ["25F80", "25G83"]
 
     func refreshStatus() {
         Task { [weak self] in
@@ -417,7 +457,7 @@ final class NativeLockScreenManager: ObservableObject {
     }
 
     private func requireSupportedPlatform() throws {
-        guard case .supported = availability else {
+        guard availability.allowsActivation else {
             throw ManagerError.unsupportedOperatingSystem(
                 Self.versionDescription(operatingSystemVersion, build: operatingSystemBuild))
         }

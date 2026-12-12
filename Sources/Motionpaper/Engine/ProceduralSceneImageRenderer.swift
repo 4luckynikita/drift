@@ -103,8 +103,24 @@ enum ProceduralSceneImageRenderer {
             bounds: canonicalBounds,
             workspace: workspace
         )
+        return try placed(
+            canonicalImage, sourceSize: canonicalSize, viewport: viewport, scaleMode: scaleMode,
+            focalPoint: focalPoint, zoom: zoom, fitBackground: fitBackground)
+    }
+
+    /// Frames a source image into the viewport the same way the desktop does:
+    /// fill or fit, focal point and zoom, with the fit background behind it.
+    static func placed(
+        _ image: CIImage,
+        sourceSize: CGSize,
+        viewport: CGSize,
+        scaleMode: WallpaperScaleMode,
+        focalPoint: NormalizedPoint,
+        zoom: Double,
+        fitBackground: CIColor
+    ) throws -> CIImage {
         let plan = AspectGeometry.plan(
-            sourceSize: canonicalSize,
+            sourceSize: sourceSize,
             viewportSize: viewport,
             mode: scaleMode,
             focalPoint: focalPoint,
@@ -117,7 +133,7 @@ enum ProceduralSceneImageRenderer {
         }
 
         let placed =
-            canonicalImage
+            image
             .cropped(to: plan.sourceRect)
             .transformed(
                 by: CGAffineTransform(

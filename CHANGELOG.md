@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The lock screen now shows a still of your wallpaper by default. Motionpaper sets the Mac's own wallpaper to a full-resolution frame of it with public API, since Tahoe draws that behind the lock screen.
+- Native Lock Screen works on macOS 26.6.2 (25G83) and can be tried on other Tahoe builds after a warning. It now notices when macOS rebuilds its Aerial catalog and adds your wallpaper back, instead of leaving a blank "?" wallpaper.
+- The screen saver opens on the wallpaper's first frame instead of a placeholder gradient, and updates take effect immediately instead of after logging out.
 - A simpler app: four sections (Library, Displays, Lock Screen, Settings) instead of six, with Playback, General and About merged into Settings and the standard About panel in the app menu. Lock Screen is two short cards with the technical details behind a disclosure. The gradient editor talks about colors instead of fields, drops the R/G/B number boxes, and new gradients start with two colors on Orbit.
 - The app logo appears in the sidebar and Settings, and the menu bar icon matches the size of other status items.
 - README screenshots are rendered at 2x.

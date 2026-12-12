@@ -259,6 +259,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var honorReduceMotion: Bool
     public var launchAtLogin: Bool
     public var isPaused: Bool
+    /// Keeps the Mac's own wallpaper, which Tahoe shows behind the lock
+    /// screen, set to a still of the Motionpaper wallpaper.
+    public var matchesSystemWallpaper: Bool
 
     public init(
         energyProfile: EnergyProfile = .automatic,
@@ -266,7 +269,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         linkDisplays: Bool = true,
         honorReduceMotion: Bool = true,
         launchAtLogin: Bool = false,
-        isPaused: Bool = false
+        isPaused: Bool = false,
+        matchesSystemWallpaper: Bool = true
     ) {
         self.energyProfile = energyProfile
         self.playbackSpeed = playbackSpeed
@@ -274,6 +278,18 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.honorReduceMotion = honorReduceMotion
         self.launchAtLogin = launchAtLogin
         self.isPaused = isPaused
+        self.matchesSystemWallpaper = matchesSystemWallpaper
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        energyProfile = try container.decode(EnergyProfile.self, forKey: .energyProfile)
+        playbackSpeed = try container.decode(Double.self, forKey: .playbackSpeed)
+        linkDisplays = try container.decode(Bool.self, forKey: .linkDisplays)
+        honorReduceMotion = try container.decode(Bool.self, forKey: .honorReduceMotion)
+        launchAtLogin = try container.decode(Bool.self, forKey: .launchAtLogin)
+        isPaused = try container.decode(Bool.self, forKey: .isPaused)
+        matchesSystemWallpaper = try container.decodeIfPresent(Bool.self, forKey: .matchesSystemWallpaper) ?? true
     }
 }
 

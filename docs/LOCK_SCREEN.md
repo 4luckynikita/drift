@@ -1,6 +1,6 @@
 # Lock Screen Companion
 
-> **Experimental.** Preview and Motionpaper's explicit **Start Screen Saver** action are verified on the target macOS 26.5.1 Mac. Direct Control–Command–Q and power/Touch ID locks on that machine bypass the legacy saver; lid wake and secondary-display presentation remain unverified. Read the limits and known OS bugs below before installing.
+> **Experimental.** Preview, **Start Screen Saver**, and the idle timer are verified on macOS 26.5.1 and 26.6.2. Control–Command–Q, the power/Touch ID button, and lid close go straight to the lock screen and skip third-party savers; there, Motionpaper shows a still of your wallpaper (or the animated native integration, if turned on). Secondary-display presentation remains unverified.
 
 This document covers Motionpaper's public-framework screen-saver companion. Motionpaper also has a separate, opt-in [native Tahoe Lock Screen experiment](NATIVE_LOCK_SCREEN.md) that changes the current user's private Aerial wallpaper data. Their files are installed and removed independently, but native enable temporarily replaces Tahoe's selected screen-saver node; switching back to the companion can therefore require selecting it again in System Settings.
 
@@ -9,7 +9,7 @@ This document covers Motionpaper's public-framework screen-saver companion. Moti
 | Screen-saver companion | `ScreenSaverEngine` and `Motionpaper.saver` | Staged video or exact rendered gradient; built-in fallback | `~/Library/Screen Savers/Motionpaper.saver` |
 | Native Tahoe experiment | `WallpaperAgent` and Apple's Aerial extension | Prepared silent movie from a video or gradient | Aerial manifest, media, preview, and wallpaper-store selection |
 
-The native integration is hardware-validated for repeated direct lock, Power/Touch ID, lid close/wake, and long-loop playback on one M3 Pro MacBook Pro running macOS 26.5.1 build 25F80, the only build currently allowlisted for activation. Its multi-display Lock Screen behavior remains unverified. For the companion, preview and the explicit start action are verified, while direct lock is confirmed to bypass it on the target Mac.
+The native integration is hardware-validated for repeated direct lock, Power/Touch ID, lid close/wake, and long-loop playback on one M3 Pro MacBook Pro on macOS 26.5.1 (25F80) and 26.6.2 (25G83). Other Tahoe builds can activate after an "untested" warning. Its multi-display Lock Screen behavior remains unverified.
 
 ## What Motionpaper provides
 

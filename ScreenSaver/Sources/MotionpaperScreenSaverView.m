@@ -13,6 +13,7 @@ static NSString * const MotionpaperVideoRelativePath =
 
 @property(nonatomic, strong) CALayer *contentLayer;
 @property(nonatomic, strong) CAGradientLayer *gradientLayer;
+@property(nonatomic, strong) CALayer *posterLayer;
 @property(nonatomic, strong) AVPlayerLayer *playerLayer;
 @property(nonatomic, strong, nullable) AVURLAsset *loadingAsset;
 @property(nonatomic, strong, nullable) AVQueuePlayer *player;
@@ -78,8 +79,17 @@ static NSString * const MotionpaperVideoRelativePath =
     gradientLayer.endPoint = CGPointMake(0.92, 0.95);
     gradientLayer.locations = @[@0.0, @0.34, @0.68, @1.0];
     gradientLayer.colors = [self gradientColorsForPhase:0];
+    // Hidden until the staged movie turns out to be missing or unplayable, so
+    // its generic colors never flash ahead of the wallpaper's first frame.
+    gradientLayer.hidden = YES;
     [contentLayer addSublayer:gradientLayer];
     self.gradientLayer = gradientLayer;
+
+    CALayer *posterLayer = [CALayer layer];
+    posterLayer.contentsGravity = kCAGravityResizeAspectFill;
+    posterLayer.hidden = YES;
+    [contentLayer addSublayer:posterLayer];
+    self.posterLayer = posterLayer;
 
     AVPlayerLayer *playerLayer = [AVPlayerLayer playerLayerWithPlayer:nil];
     playerLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
@@ -116,6 +126,7 @@ static NSString * const MotionpaperVideoRelativePath =
     CGFloat scale = self.window.backingScaleFactor ?: NSScreen.mainScreen.backingScaleFactor;
     self.contentLayer.contentsScale = scale;
     self.gradientLayer.contentsScale = scale;
+    self.posterLayer.contentsScale = scale;
     self.playerLayer.contentsScale = scale;
     [self updateLayerFrames];
 }
@@ -127,6 +138,7 @@ static NSString * const MotionpaperVideoRelativePath =
     CGRect bounds = NSRectToCGRect(self.bounds);
     self.contentLayer.frame = bounds;
     self.gradientLayer.frame = bounds;
+    self.posterLayer.frame = bounds;
     self.playerLayer.frame = bounds;
     [CATransaction commit];
 }
@@ -135,7 +147,6 @@ static NSString * const MotionpaperVideoRelativePath =
 {
     [super startAnimation];
     self.wantsPlayback = YES;
-    [self startGradientAnimationIfNeeded];
     [self prepareVideo];
 }
 
@@ -189,17 +200,15 @@ static NSString * const MotionpaperVideoRelativePath =
     [self tearDownPlayback];
     self.wantsPlayback = YES;
     self.nextVideoRetryDate = [NSDate dateWithTimeIntervalSinceNow:5.0];
-    [self showFallback];
 
     NSURL *videoURL = [self videoURL];
-    if (videoURL == nil) {
-        return;
-    }
     NSNumber *isRegularFile = nil;
     NSError *resourceError = nil;
-    if (![videoURL getResourceValue:&isRegularFile
+    if (videoURL == nil ||
+        ![videoURL getResourceValue:&isRegularFile
                              forKey:NSURLIsRegularFileKey
                               error:&resourceError] || !isRegularFile.boolValue) {
+        [self showFallback];
         return;
     }
 
@@ -207,6 +216,7 @@ static NSString * const MotionpaperVideoRelativePath =
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:videoURL
                                            options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @NO }];
     self.loadingAsset = asset;
+    [self loadPosterFromAsset:asset generation:generation];
 
     __weak MotionpaperScreenSaverView *weakSelf = self;
     [asset loadValuesAsynchronouslyForKeys:@[@"duration", @"playable"] completionHandler:^{
@@ -273,6 +283,44 @@ static NSString * const MotionpaperVideoRelativePath =
                 [weakSelf installComposition:composition generation:generation];
             }];
         }];
+    }];
+}
+
+// Show the movie's first frame while the player builds, so the screen opens
+// on the wallpaper itself rather than black or a placeholder.
+- (void)loadPosterFromAsset:(AVAsset *)asset generation:(NSUInteger)generation
+{
+    // The movie may have changed since the last start, so never reuse an old poster.
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.posterLayer.hidden = YES;
+    self.posterLayer.contents = nil;
+    [CATransaction commit];
+
+    AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
+    generator.appliesPreferredTrackTransform = YES;
+    generator.requestedTimeToleranceBefore = kCMTimeZero;
+    generator.requestedTimeToleranceAfter = kCMTimeZero;
+    __weak MotionpaperScreenSaverView *weakSelf = self;
+    [generator generateCGImageAsynchronouslyForTime:kCMTimeZero
+                                  completionHandler:^(CGImageRef _Nullable image,
+                                                      __unused CMTime actualTime,
+                                                      __unused NSError * _Nullable error) {
+        if (image == NULL) {
+            return;
+        }
+        CGImageRetain(image);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            MotionpaperScreenSaverView *strongSelf = weakSelf;
+            if (strongSelf != nil && generation == strongSelf.playbackGeneration) {
+                [CATransaction begin];
+                [CATransaction setDisableActions:YES];
+                strongSelf.posterLayer.contents = (__bridge id)image;
+                strongSelf.posterLayer.hidden = NO;
+                [CATransaction commit];
+            }
+            CGImageRelease(image);
+        });
     }];
 }
 
@@ -492,6 +540,9 @@ static NSString * const MotionpaperVideoRelativePath =
 
 - (void)showFallback
 {
+    // A poster of the real wallpaper beats the generic gradient, so the
+    // gradient only appears when no frame could be read at all.
+    self.gradientLayer.hidden = !self.posterLayer.hidden;
     [self startGradientAnimationIfNeeded];
     [CATransaction begin];
     [CATransaction setAnimationDuration:0.2];

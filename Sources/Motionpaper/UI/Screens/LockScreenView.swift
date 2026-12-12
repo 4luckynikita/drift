@@ -18,8 +18,7 @@ struct LockScreenView: View {
     }
 
     private var nativeIsSupported: Bool {
-        if case .supported = nativeManager.availability { return true }
-        return false
+        nativeManager.availability.allowsActivation
     }
 
     private var nativeStatus: (label: String, color: Color) {
@@ -27,8 +26,8 @@ struct LockScreenView: View {
         if nativeManager.isWorking { return (nativeManager.operation.label, MotionpaperStyle.accent) }
         if case .unsupported = nativeManager.availability {
             return nativeManager.hasInstallation
-                ? ("Not supported on this macOS · restore available", .orange)
-                : ("Not available on this macOS", .secondary)
+                ? ("Not available on this macOS · restore available", .orange)
+                : ("Needs macOS Tahoe", .secondary)
         }
         switch nativeManager.status.state {
         case .notInstalled: return ("Off", .secondary)
@@ -36,6 +35,11 @@ struct LockScreenView: View {
         case .active: return ("Installed, but another wallpaper is selected", .orange)
         case .needsRepair: return ("Needs attention", .orange)
         }
+    }
+
+    private var untestedNotice: String {
+        guard case .untested(let version) = nativeManager.availability else { return "" }
+        return "Not tested on \(version) yet. "
     }
 
     private var nativeEnableLabel: String {
@@ -49,6 +53,7 @@ struct LockScreenView: View {
 
     var body: some View {
         FormPage(title: "Lock Screen", subtitle: "Show your wallpaper while your Mac is locked.") {
+            stillSection
             screenSaverSection
             nativeSection
         }
@@ -65,9 +70,10 @@ struct LockScreenView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                nativeManager.hasInstallation
-                    ? "This replaces your current desktop wallpaper and screen saver choice with Motionpaper's. The wallpaper service restarts briefly. Restore still returns to the wallpaper you had before you first turned this on."
-                    : "This is experimental. Motionpaper adds your wallpaper to macOS's built-in Aerial wallpapers and selects it, which replaces your current desktop wallpaper and screen saver choice. The wallpaper service restarts briefly. Your current setup is backed up, and Restore puts it back."
+                untestedNotice
+                    + (nativeManager.hasInstallation
+                        ? "This replaces your current desktop wallpaper and screen saver choice with Motionpaper's. The wallpaper service restarts briefly. Restore still returns to the wallpaper you had before you first turned this on."
+                        : "This is experimental. Motionpaper adds your wallpaper to macOS's built-in Aerial wallpapers and selects it, which replaces your current desktop wallpaper and screen saver choice. The wallpaper service restarts briefly. Your current setup is backed up, and Restore puts it back.")
             )
         }
         .confirmationDialog(
@@ -106,6 +112,27 @@ struct LockScreenView: View {
         }
     }
 
+    private var stillSection: some View {
+        Section {
+            Toggle(
+                "Show your wallpaper on the lock screen",
+                isOn: Binding(
+                    get: { model.state.preferences.matchesSystemWallpaper },
+                    set: { model.setMatchesSystemWallpaper($0) }
+                )
+            )
+            .disabled(nativeManager.hasInstallation)
+        } footer: {
+            Text(
+                nativeManager.hasInstallation
+                    ? "Native Lock Screen is handling this right now."
+                    : "Sets your Mac's wallpaper to a still of your Motionpaper wallpaper. macOS shows it when you lock."
+            )
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private var screenSaverSection: some View {
         Section {
             LabeledContent("Motionpaper screen saver") {
@@ -139,7 +166,7 @@ struct LockScreenView: View {
             Text("Screen Saver")
         } footer: {
             Text(
-                "Plays your wallpaper whenever the screen saver runs. Select Motionpaper in System Settings › Wallpaper › Screen Saver. Some lock shortcuts skip the screen saver."
+                "Plays your wallpaper after your Mac sits idle. To turn it on, open Screen Saver Settings, choose Custom, then pick Motionpaper under Other. Locking or closing the lid goes straight to the lock screen instead."
             )
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -156,6 +183,15 @@ struct LockScreenView: View {
             if nativeManager.status.state == .needsRepair && !nativeManager.hasInstallation {
                 Text(
                     "Motionpaper found lock screen files it can't safely identify, so it won't touch them. Export diagnostics from Settings if you need help."
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+            }
+
+            if case .untested(let version) = nativeManager.availability {
+                Label(
+                    "Not tested on \(version) yet. Motionpaper checks your wallpaper files before changing anything and keeps a backup, so Restore can undo it.",
+                    systemImage: "exclamationmark.triangle"
                 )
                 .font(.caption)
                 .foregroundStyle(.orange)
@@ -205,7 +241,7 @@ struct LockScreenView: View {
             }
         } footer: {
             Text(
-                "Animates the real macOS lock screen. It relies on private macOS behavior, so it only works on tested macOS versions."
+                "Animates the real macOS lock screen. It relies on private macOS behavior that an update can change."
             )
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)

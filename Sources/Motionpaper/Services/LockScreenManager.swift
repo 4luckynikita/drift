@@ -101,11 +101,22 @@ final class LockScreenManager: ObservableObject {
                 backupItemName: nil,
                 options: [.usingNewMetadataOnly]
             )
+            Self.restartScreenSaverHosts()
         } else {
             try fileManager.moveItem(at: stagedBundle, to: installationURL)
         }
         refreshStatus()
         DiagnosticsLog.shared.record("info", "Installed the per-user lock-screen companion")
+    }
+
+    /// macOS keeps a loaded saver's code in memory, so an updated companion
+    /// only takes effect once the processes hosting it restart. Both relaunch
+    /// on demand.
+    private static func restartScreenSaverHosts() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+        process.arguments = ["-q", "legacyScreenSaver", "WallpaperLegacyExtension"]
+        try? process.run()
     }
 
     func uninstall() throws {
