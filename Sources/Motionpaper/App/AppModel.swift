@@ -58,9 +58,10 @@ final class AppModel: ObservableObject {
     @Published var searchText = ""
 
     let lockScreenManager = LockScreenManager()
-    private let systemWallpaperSync = SystemWallpaperSync(
+    private lazy var systemWallpaperSync = SystemWallpaperSync(
         directory: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Motionpaper/System Wallpaper", isDirectory: true))
+            .appendingPathComponent("Motionpaper/System Wallpaper", isDirectory: true),
+        isAllowed: { [weak self] in self?.systemWallpaperSyncIsAllowed ?? false })
     let nativeLockScreenManager = NativeLockScreenManager()
     private let store: StateStore
     private let coordinator: WallpaperCoordinator
@@ -583,9 +584,14 @@ final class AppModel: ObservableObject {
             return
         }
 
+        systemWallpaperSync.stop()
         nativeLockUserTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.nativeLockUserTask = nil }
+            defer {
+                self.nativeLockUserTask = nil
+                // Resumes the still if activation didn't stick.
+                self.synchronizeSystemWallpaper()
+            }
             do {
                 try await self.nativeLockScreenManager.install(item: item)
                 try Task.checkCancellation()
@@ -616,7 +622,10 @@ final class AppModel: ObservableObject {
         pendingNativeLockWallpaper = nil
         nativeLockUserTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.nativeLockUserTask = nil }
+            defer {
+                self.nativeLockUserTask = nil
+                self.synchronizeSystemWallpaper()
+            }
             do {
                 let result = try await self.nativeLockScreenManager.restore()
                 try Task.checkCancellation()
@@ -625,9 +634,14 @@ final class AppModel: ObservableObject {
                     return
                 }
                 let message: String
-                if self.state.preferences.matchesSystemWallpaper {
-                    message = "Native Lock Screen is off. Your lock screen now shows a still of your wallpaper."
-                    self.synchronizeSystemWallpaper()
+                if !result.restoredWallpaperSelection, self.state.preferences.matchesSystemWallpaper {
+                    // The user picked a wallpaper in System Settings meanwhile. Keep it, and stop
+                    // the still from replacing it later.
+                    self.setMatchesSystemWallpaper(false)
+                    message =
+                        "Native Lock Screen is off. The wallpaper you picked since then was kept, so the lock screen still is off too. You can turn it back on above."
+                } else if self.state.preferences.matchesSystemWallpaper {
+                    message = "Native Lock Screen is off. Your lock screen will show a still of your wallpaper."
                 } else if result.restoredWallpaperSelection {
                     message = "Native Lock Screen is off and your previous wallpaper is back."
                 } else {
@@ -785,11 +799,14 @@ final class AppModel: ObservableObject {
 
     /// The native lock screen sets the system wallpaper itself, so the still
     /// steps aside while it is installed.
+    private var systemWallpaperSyncIsAllowed: Bool {
+        !persistenceIsReadOnly && state.didCompleteOnboarding && state.preferences.matchesSystemWallpaper
+            && !nativeLockScreenManager.hasInstallation && !nativeLockScreenManager.isWorking
+            && nativeLockUserTask == nil && nativeLockSynchronizationTask == nil
+    }
+
     private func synchronizeSystemWallpaper() {
-        guard !persistenceIsReadOnly, state.didCompleteOnboarding,
-            state.preferences.matchesSystemWallpaper,
-            !nativeLockScreenManager.hasInstallation
-        else {
+        guard systemWallpaperSyncIsAllowed else {
             systemWallpaperSync.stop()
             return
         }
@@ -873,11 +890,15 @@ final class AppModel: ObservableObject {
         DiagnosticsLog.shared.record("info", "macOS rebuilt its Aerial catalog; re-adding the native lock screen")
         nativeLockSynchronizationTask = Task { [weak self] in
             guard let self else { return }
-            defer { self.nativeLockSynchronizationTask = nil }
             do {
                 try await self.nativeLockScreenManager.install(
                     item: item, selectionPolicy: .requireCurrentMotionpaperSelection)
+                self.nativeLockSynchronizationTask = nil
+                // The wallpaper may have changed while the healed copy was preparing.
+                self.synchronizeNativeLockScreenIfActive()
+                return
             } catch is CancellationError {
+                self.nativeLockSynchronizationTask = nil
                 return
             } catch {
                 self.nativeLockScreenManager.refreshStatus()
@@ -888,6 +909,7 @@ final class AppModel: ObservableObject {
                         "macOS reset its wallpaper list and Motionpaper couldn't add yours back. Try Turn On Again on the Lock Screen page. \(error.localizedDescription)"
                 )
             }
+            self.nativeLockSynchronizationTask = nil
         }
     }
 

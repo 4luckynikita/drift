@@ -18,11 +18,15 @@ final class SystemWallpaperSync {
     }
 
     private let directory: URL
+    /// Checked again right before each wallpaper is set, so a slow render
+    /// can't land on top of something that took over meanwhile.
+    private let isAllowed: @MainActor () -> Bool
     private var pending: Task<Void, Never>?
     private var appliedSignatures: [String: String] = [:]
 
-    init(directory: URL) {
+    init(directory: URL, isAllowed: @escaping @MainActor () -> Bool) {
         self.directory = directory
+        self.isAllowed = isAllowed
     }
 
     /// Debounced so dragging a focal point or zoom slider renders once, after
@@ -60,7 +64,7 @@ final class SystemWallpaperSync {
             let rendered = await Task.detached(priority: .utility) {
                 (try? await Self.renderStill(source: source, assignment: assignment, size: size, to: url)) != nil
             }.value
-            guard rendered, !Task.isCancelled else {
+            guard rendered, !Task.isCancelled, isAllowed() else {
                 try? FileManager.default.removeItem(at: url)
                 continue
             }
@@ -105,34 +109,35 @@ final class SystemWallpaperSync {
         source: WallpaperSource, assignment: DisplayAssignment, size: CGSize, to url: URL
     ) async throws {
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
-        let image: CGImage
+        let fitBackground = CIColor(hex: assignment.fitBackgroundHex)
+        let prepared: CIImage
         if let definition = source.proceduralDefinition {
-            let prepared = try ProceduralSceneImageRenderer.preparedImage(
-                definition: definition,
-                phase: 0,
-                viewport: size,
-                scaleMode: assignment.scaleMode,
-                focalPoint: assignment.focalPoint,
-                zoom: assignment.zoom,
-                fitBackground: CIColor(hex: assignment.fitBackgroundHex)
-            )
-            let context = CIContext(options: [.cacheIntermediates: false])
-            guard
-                let rendered = context.createCGImage(
-                    WallpaperRenderView.dithered(prepared), from: CGRect(origin: .zero, size: size),
-                    format: .RGBA8, colorSpace: colorSpace)
-            else { throw CocoaError(.fileWriteUnknown) }
-            image = rendered
+            prepared = WallpaperRenderView.dithered(
+                try ProceduralSceneImageRenderer.preparedImage(
+                    definition: definition,
+                    phase: 0,
+                    viewport: size,
+                    scaleMode: assignment.scaleMode,
+                    focalPoint: assignment.focalPoint,
+                    zoom: assignment.zoom,
+                    fitBackground: fitBackground
+                ))
         } else if case .video(let reference) = source {
             let access = BookmarkAccess.resolve(reference)
             defer { withExtendedLifetime(access) {} }
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: access.url))
             generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = size
-            image = try await generator.image(at: .zero).image
+            let frame = CIImage(cgImage: try await generator.image(at: .zero).image)
+            prepared = try ProceduralSceneImageRenderer.placed(
+                frame, sourceSize: frame.extent.size, viewport: size, scaleMode: assignment.scaleMode,
+                focalPoint: assignment.focalPoint, zoom: assignment.zoom, fitBackground: fitBackground)
         } else {
             throw CocoaError(.fileReadUnknown)
         }
+        guard
+            let image = CIContext(options: [.cacheIntermediates: false]).createCGImage(
+                prepared, from: CGRect(origin: .zero, size: size), format: .RGBA8, colorSpace: colorSpace)
+        else { throw CocoaError(.fileWriteUnknown) }
 
         guard
             let destination = CGImageDestinationCreateWithURL(

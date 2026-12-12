@@ -216,7 +216,7 @@ static NSString * const MotionpaperVideoRelativePath =
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:videoURL
                                            options:@{ AVURLAssetPreferPreciseDurationAndTimingKey: @NO }];
     self.loadingAsset = asset;
-    [self loadPosterFromAsset:asset];
+    [self loadPosterFromAsset:asset generation:generation];
 
     __weak MotionpaperScreenSaverView *weakSelf = self;
     [asset loadValuesAsynchronouslyForKeys:@[@"duration", @"playable"] completionHandler:^{
@@ -288,11 +288,15 @@ static NSString * const MotionpaperVideoRelativePath =
 
 // Show the movie's first frame while the player builds, so the screen opens
 // on the wallpaper itself rather than black or a placeholder.
-- (void)loadPosterFromAsset:(AVAsset *)asset
+- (void)loadPosterFromAsset:(AVAsset *)asset generation:(NSUInteger)generation
 {
-    if (!self.posterLayer.hidden) {
-        return;
-    }
+    // The movie may have changed since the last start, so never reuse an old poster.
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.posterLayer.hidden = YES;
+    self.posterLayer.contents = nil;
+    [CATransaction commit];
+
     AVAssetImageGenerator *generator = [AVAssetImageGenerator assetImageGeneratorWithAsset:asset];
     generator.appliesPreferredTrackTransform = YES;
     generator.requestedTimeToleranceBefore = kCMTimeZero;
@@ -308,7 +312,7 @@ static NSString * const MotionpaperVideoRelativePath =
         CGImageRetain(image);
         dispatch_async(dispatch_get_main_queue(), ^{
             MotionpaperScreenSaverView *strongSelf = weakSelf;
-            if (strongSelf != nil) {
+            if (strongSelf != nil && generation == strongSelf.playbackGeneration) {
                 [CATransaction begin];
                 [CATransaction setDisableActions:YES];
                 strongSelf.posterLayer.contents = (__bridge id)image;

@@ -37,6 +37,11 @@ struct LockScreenView: View {
         }
     }
 
+    private var untestedNotice: String {
+        guard case .untested(let version) = nativeManager.availability else { return "" }
+        return "Not tested on \(version) yet. "
+    }
+
     private var nativeEnableLabel: String {
         guard nativeManager.hasInstallation else { return "Turn On…" }
         return nativeManager.isActive ? "Update…" : "Turn On Again…"
@@ -65,9 +70,10 @@ struct LockScreenView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                nativeManager.hasInstallation
-                    ? "This replaces your current desktop wallpaper and screen saver choice with Motionpaper's. The wallpaper service restarts briefly. Restore still returns to the wallpaper you had before you first turned this on."
-                    : "This is experimental. Motionpaper adds your wallpaper to macOS's built-in Aerial wallpapers and selects it, which replaces your current desktop wallpaper and screen saver choice. The wallpaper service restarts briefly. Your current setup is backed up, and Restore puts it back."
+                untestedNotice
+                    + (nativeManager.hasInstallation
+                        ? "This replaces your current desktop wallpaper and screen saver choice with Motionpaper's. The wallpaper service restarts briefly. Restore still returns to the wallpaper you had before you first turned this on."
+                        : "This is experimental. Motionpaper adds your wallpaper to macOS's built-in Aerial wallpapers and selects it, which replaces your current desktop wallpaper and screen saver choice. The wallpaper service restarts briefly. Your current setup is backed up, and Restore puts it back.")
             )
         }
         .confirmationDialog(
@@ -182,7 +188,7 @@ struct LockScreenView: View {
                 .foregroundStyle(.orange)
             }
 
-            if case .untested(let version) = nativeManager.availability, !nativeManager.hasInstallation {
+            if case .untested(let version) = nativeManager.availability {
                 Label(
                     "Not tested on \(version) yet. Motionpaper checks your wallpaper files before changing anything and keeps a backup, so Restore can undo it.",
                     systemImage: "exclamationmark.triangle"
