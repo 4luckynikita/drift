@@ -37,6 +37,8 @@ public enum ProceduralColorField {
         public var reach: Double
         public var weight: Double
         public var lab: SIMD3<Double>
+        /// OKLab chroma of `lab`, cached for the per-pixel mix.
+        public var chroma: Double
     }
 
     /// Field positions for a phase. Each field has a home spot spread around
@@ -74,12 +76,14 @@ public enum ProceduralColorField {
             // reach with them keeps every color its own territory.
             let crowding = pow(3 / Double(max(count, 3)), 0.6)
             let reach = baseReach * crowding * field.spread * definition.fieldScale * pulse
+            let lab = OKLab.fromSRGB(field.color)
             return Node(
                 x: x,
                 y: y,
                 reach: reach,
                 weight: field.strength * field.color.alpha,
-                lab: OKLab.fromSRGB(field.color)
+                lab: lab,
+                chroma: (lab.y * lab.y + lab.z * lab.z).squareRoot()
             )
         }
     }
@@ -91,35 +95,19 @@ public enum ProceduralColorField {
         nodes: [Node],
         backgroundLab: SIMD3<Double>
     ) -> SIMD3<Double> {
-        // A vanishing weight keeps the division defined when every field has
-        // zero strength.
-        let background = nodes.count == 1 ? backgroundWeight : 1e-9
-        var sum = backgroundLab * background
-        var total = background
-        var chroma = background * hypot(backgroundLab.y, backgroundLab.z)
-        for node in nodes where node.weight > 0 {
+        let falloffs = nodes.map { node in
             let dx = (x - node.x) * canvasAspect
             let dy = y - node.y
-            let w = node.weight * exp(-(dx * dx + dy * dy) / (2 * node.reach * node.reach))
-            sum += node.lab * w
-            chroma += hypot(node.lab.y, node.lab.z) * w
-            total += w
+            return exp(-(dx * dx + dy * dy) / (2 * node.reach * node.reach))
         }
-        var mixed = sum / total
-        // Averaging opposite hues cancels their chroma, so blue and orange
-        // would meet through gray. Restore part of the lost chroma. The cap
-        // keeps the result continuous where the average passes through zero.
-        let mixedChroma = hypot(mixed.y, mixed.z)
-        if mixedChroma > 1e-6 {
-            let boost = min((chroma / total) / mixedChroma, maximumChromaBoost)
-            mixed.y *= boost
-            mixed.z *= boost
-        }
-        return OKLab.toLinearSRGB(mixed)
+        return mixedColor(nodes: nodes, falloffs: falloffs, backgroundLab: backgroundLab)
     }
 
     /// Fills `buffer` with `width * height` premultiplied RGBA float pixels in
     /// linear sRGB, rows ordered bottom to top to match Core Image.
+    ///
+    /// The Gaussian falloff separates into a column factor times a row factor,
+    /// so each frame needs only `fields * (width + height)` exponentials.
     public static func render(
         phase: Double,
         repairedDefinition definition: ProceduralGradientDefinition,
@@ -130,12 +118,30 @@ public enum ProceduralColorField {
         precondition(width > 0 && height > 0 && buffer.count >= width * height * 4)
         let nodes = nodes(phase: phase, repairedDefinition: definition)
         let backgroundLab = OKLab.fromSRGB(definition.background)
+        let count = nodes.count
+        // Node-major tables: falloff for node `n` at column `c` is
+        // `columns[n * width + c]`.
+        var columns = [Double](repeating: 0, count: count * width)
+        var rows = [Double](repeating: 0, count: count * height)
+        for (n, node) in nodes.enumerated() {
+            let scale = 1 / (2 * node.reach * node.reach)
+            for column in 0..<width {
+                let dx = ((Double(column) + 0.5) / Double(width) - node.x) * canvasAspect
+                columns[n * width + column] = exp(-dx * dx * scale)
+            }
+            for row in 0..<height {
+                let dy = (Double(row) + 0.5) / Double(height) - node.y
+                rows[n * height + row] = exp(-dy * dy * scale)
+            }
+        }
+        var falloffs = [Double](repeating: 0, count: count)
         var offset = 0
         for row in 0..<height {
-            let y = (Double(row) + 0.5) / Double(height)
             for column in 0..<width {
-                let x = (Double(column) + 0.5) / Double(width)
-                let color = linearColor(x: x, y: y, nodes: nodes, backgroundLab: backgroundLab)
+                for n in 0..<count {
+                    falloffs[n] = columns[n * width + column] * rows[n * height + row]
+                }
+                let color = mixedColor(nodes: nodes, falloffs: falloffs, backgroundLab: backgroundLab)
                 buffer[offset] = Float(min(max(color.x, 0), 1))
                 buffer[offset + 1] = Float(min(max(color.y, 0), 1))
                 buffer[offset + 2] = Float(min(max(color.z, 0), 1))
@@ -143,6 +149,50 @@ public enum ProceduralColorField {
                 offset += 4
             }
         }
+    }
+
+    /// Weighted OKLab mix for one pixel.
+    ///
+    /// With two or more fields only the fields take part, so the background
+    /// cannot show through however narrow they are. Falloffs stay far above
+    /// Double's underflow range for every allowed spread, scale and canvas
+    /// distance (the smallest is near 1e-195).
+    @inline(__always)
+    private static func mixedColor(
+        nodes: [Node],
+        falloffs: [Double],
+        backgroundLab: SIMD3<Double>
+    ) -> SIMD3<Double> {
+        var sum = SIMD3<Double>.zero
+        var chroma = 0.0
+        var total = 0.0
+        if nodes.count == 1 {
+            // A single color fades into the background.
+            sum = backgroundLab * backgroundWeight
+            chroma =
+                (backgroundLab.y * backgroundLab.y + backgroundLab.z * backgroundLab.z)
+                .squareRoot() * backgroundWeight
+            total = backgroundWeight
+        }
+        for n in 0..<nodes.count where nodes[n].weight > 0 {
+            let weight = nodes[n].weight * falloffs[n]
+            sum += nodes[n].lab * weight
+            chroma += nodes[n].chroma * weight
+            total += weight
+        }
+        // Only reachable when every field has zero strength.
+        guard total > 0 else { return OKLab.toLinearSRGB(backgroundLab) }
+        var mixed = sum / total
+        // Averaging opposite hues cancels their chroma, so blue and orange
+        // would meet through gray. Restore part of the lost chroma. The cap
+        // keeps the result continuous where the average passes through zero.
+        let mixedChroma = (mixed.y * mixed.y + mixed.z * mixed.z).squareRoot()
+        if mixedChroma > 1e-6 {
+            let boost = min((chroma / total) / mixedChroma, maximumChromaBoost)
+            mixed.y *= boost
+            mixed.z *= boost
+        }
+        return OKLab.toLinearSRGB(mixed)
     }
 
     private static func seededUnit(_ seed: UInt64, salt: UInt64) -> Double {

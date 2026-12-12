@@ -228,9 +228,11 @@ struct GradientEditorView: View {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Color Fields").font(.headline)
-                            Text("Colors share the canvas and blend where they meet. Strength sets a color’s share; spread sets how softly it blends.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text(
+                                "Colors share the canvas and blend where they meet. Strength sets a color’s share; spread sets how softly it blends."
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text("\(draft.fields.count) / 8")

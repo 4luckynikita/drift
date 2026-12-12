@@ -111,6 +111,49 @@ final class ProceduralColorFieldTests: XCTestCase {
         }
     }
 
+    /// Narrow fields must not underflow and let the background show through
+    /// in a multi-color gradient (found in review: 96% background in corners).
+    func testNarrowFieldsNeverRevealTheBackground() {
+        for background in [rgba(1, 1, 1), rgba(0, 0, 0)] {
+            var gradient = definition([rgba(1, 0, 0), rgba(0, 0, 1)], background: background)
+            gradient.motionAmount = 0
+            gradient.fieldScale = ProceduralGradientDefinition.fieldScaleRange.lowerBound
+            gradient.fields = gradient.fields.map {
+                var field = $0
+                field.spread = ProceduralGradientField.spreadRange.lowerBound
+                return field
+            }
+            gradient = gradient.repaired()
+            var pixels = [Float](repeating: 0, count: 192 * 108 * 4)
+            pixels.withUnsafeMutableBufferPointer {
+                ProceduralColorField.render(phase: 0, repairedDefinition: gradient, into: $0)
+            }
+            for index in stride(from: 0, to: pixels.count, by: 4) {
+                // Every pixel is a red-blue blend: green stays near zero, which
+                // neither a white nor a black background would allow alongside
+                // a visible red or blue.
+                XCTAssertLessThan(pixels[index + 1], 0.05)
+                XCTAssertGreaterThan(max(pixels[index], pixels[index + 2]), 0.2)
+            }
+        }
+    }
+
+    func testZeroStrengthPaletteFallsBackToBackground() {
+        let background = rgba(0.2, 0.4, 0.6)
+        let gradient = ProceduralGradientDefinition(
+            background: background,
+            fields: [
+                ProceduralGradientField(color: rgba(1, 0, 0), strength: 0),
+                ProceduralGradientField(color: rgba(0, 1, 0), strength: 0),
+            ]
+        ).repaired()
+        let nodes = ProceduralColorField.nodes(phase: 0, repairedDefinition: gradient)
+        let linear = ProceduralColorField.linearColor(
+            x: 0.1, y: 0.9, nodes: nodes, backgroundLab: OKLab.fromSRGB(background))
+        XCTAssertEqual(encode(linear.x), 0.2, accuracy: 1e-6)
+        XCTAssertEqual(encode(linear.z), 0.6, accuracy: 1e-6)
+    }
+
     func testEveryBuiltInRendersFiniteDistinctFrames() {
         for scene in ProceduralScene.allCases {
             let gradient = scene.definition.repaired()
