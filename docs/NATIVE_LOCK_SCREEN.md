@@ -1,6 +1,6 @@
 # Native Lock Screen Integration
 
-> **EXPERIMENTAL AND PRIVATE on macOS Tahoe 26.5.1 (build 25F80).** Motionpaper's native integration changes undocumented files in the signed-in user's wallpaper library. Repeated Control–Command–Q, Power/Touch ID, lid close/wake, and long-loop playback are verified on one 2023 14-inch M3 Pro MacBook Pro. That single-machine result is not a guarantee for other hardware, OS builds, or multiple-display Lock Screens.
+> **Experimental and private.** Tested on macOS Tahoe 26.5.1 (build 25F80) and 26.6.2 (build 25G83): Control–Command–Q, Power/Touch ID, and lid close/wake animate on a 2023 14-inch M3 Pro MacBook Pro. Other Tahoe builds can try it after a warning. Motionpaper's native integration changes undocumented files in the signed-in user's wallpaper library.
 
 This document describes Motionpaper's optional native Aerial experiment. It is separate from the public [`ScreenSaver.framework`](https://developer.apple.com/documentation/screensaver) companion described in [LOCK_SCREEN.md](LOCK_SCREEN.md).
 
@@ -16,7 +16,7 @@ This mechanism is inferred from the on-disk format and independent open-source r
 
 The native path is deliberately opt-in and should be offered only when all of the following are true:
 
-- The Mac is running macOS Tahoe 26.5.1 with Darwin build `25F80`. Activation is fail-closed on every other build; an existing installation can still be restored after an OS update.
+- The Mac is running macOS Tahoe. Builds `25F80` (26.5.1) and `25G83` (26.6.2) are tested; other Tahoe builds show an "untested" warning but may activate. On every build, activation still fails closed if the manifest or wallpaper store is not shaped as expected, and nothing is written before the originals are backed up. Earlier macOS versions cannot activate; an existing installation can always be restored.
 - The selected imported video, built-in Motionpaper scene, or saved custom gradient can be prepared as a compatible Aerial movie.
 - The user's Aerial manifest and wallpaper store are present, regular files, and structurally valid.
 - There is enough free space for the prepared movie, the installed copy, a PNG preview, and backups.
@@ -153,7 +153,8 @@ Those boundaries are intentional. Authentication and system-integrity modificati
 - **Multiple displays remain unverified on the Lock Screen.** Apple's linked wallpaper should give each display its own native surface, but macOS owns that composition. Do not infer Lock Screen support from Motionpaper's desktop renderer.
 - **FileVault and cold boot are unsupported.** Before the user unlocks an encrypted volume and a user session exists, the per-user files above are unavailable.
 - **Logged-out and user-selection screens are unsupported.** The integration belongs to one signed-in user session.
-- **OS updates can break it.** A private schema, provider behavior, cache rule, or media requirement can change without deprecation or notice. Motionpaper therefore allows new activation only on 26.5.1 build `25F80` until another build is audited; restore remains available.
+- **macOS can drop it, and Motionpaper puts it back.** macOS periodically re-extracts its Aerial catalog (`aerials/manifest.tar`), which rewrites `entries.json` without Motionpaper's entry and then purges the orphaned video, while the wallpaper store still selects it. On 26.6.2 this happened weeks after the OS update, not during it. Motionpaper checks the catalog file once a minute and at launch; when it finds exactly that state (receipt, backups, and generated selection intact, no Motionpaper entries in the manifest) it reinstalls the current wallpaper with the original backups untouched. Any other damaged state is left for the user to repair or restore.
+- **OS updates can break it.** A private schema, provider behavior, cache rule, or media requirement can change without deprecation or notice. The structural checks refuse to write to files they don't recognize, and restore remains available.
 - **The screen-saver companion remains the fallback.** It uses a public framework and can show an exact staged copy of the selected Motionpaper gradient or video, but immediate locking may still choose the native wallpaper instead of starting that saver.
 
 When testing a candidate build, exercise at least three consecutive lock/unlock cycles before restoring the original setup, then leave one lock active beyond the source movie's duration. Test Control–Command–Q, the power/Touch ID button, lid close/wake, and **Start Screen Saver** independently; one successful first lock is not sufficient validation.

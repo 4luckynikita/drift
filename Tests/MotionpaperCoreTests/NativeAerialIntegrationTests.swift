@@ -320,6 +320,59 @@ final class NativeAerialIntegrationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.receiptURL.path))
     }
 
+    /// macOS periodically re-extracts the Aerial catalog, which drops Motionpaper's entry and
+    /// purges its media while the wallpaper store still selects it. Re-installing must heal
+    /// that without touching the original backups, so Restore still returns the first baseline.
+    func testReinstallHealsAfterAppleCatalogRefresh() throws {
+        let fixture = try NativeAerialFixture()
+        defer { fixture.remove() }
+        let integration = NativeAerialIntegration(paths: fixture.paths)
+        let originalStore = try fixture.wallpaperStore()
+        let id = UUID(uuidString: "11111111-2222-4333-8444-555555555555")!
+        let installed = try integration.install(
+            fixture.makeAsset(id: id, name: "Installed", video: "video", preview: "preview"))
+        let manifestBackup = try Data(contentsOf: fixture.manifestBackupURL)
+        let storeBackup = try Data(contentsOf: fixture.storeBackupURL)
+
+        try fixture.originalManifestData.write(to: fixture.paths.manifestURL)
+        try FileManager.default.removeItem(at: installed.installedVideoURL)
+        try FileManager.default.removeItem(at: installed.installedPreviewURL)
+        let broken = try integration.currentInstallation()
+        XCTAssertEqual(broken.state, .needsRepair)
+        XCTAssertTrue(broken.wallpaperStoreSelectsAsset)
+        XCTAssertTrue(broken.assetDroppedByCatalogRefresh)
+
+        _ = try integration.install(
+            fixture.makeAsset(id: id, name: "Installed", video: "video", preview: "preview"),
+            selectionPolicy: .requireCurrentMotionpaperSelection)
+
+        let healed = try integration.currentInstallation()
+        XCTAssertEqual(healed.state, .active)
+        XCTAssertFalse(healed.assetDroppedByCatalogRefresh)
+        XCTAssertTrue(healed.wallpaperStoreSelectsAsset)
+        XCTAssertEqual(try Data(contentsOf: fixture.manifestBackupURL), manifestBackup)
+        XCTAssertEqual(try Data(contentsOf: fixture.storeBackupURL), storeBackup)
+        XCTAssertTrue(try integration.uninstall().restoredWallpaperSelection)
+        XCTAssertTrue(fixture.propertyListsEqual(try fixture.wallpaperStore(), originalStore))
+    }
+
+    func testCatalogRefreshIsNotHealedOnceTheUserPicksAnotherWallpaper() throws {
+        let fixture = try NativeAerialFixture()
+        defer { fixture.remove() }
+        let integration = NativeAerialIntegration(paths: fixture.paths)
+        let installed = try integration.install(
+            fixture.makeAsset(
+                id: UUID(uuidString: "11111111-2222-4333-8444-555555555555")!,
+                name: "Installed", video: "video", preview: "preview"))
+        try fixture.originalManifestData.write(to: fixture.paths.manifestURL)
+        try FileManager.default.removeItem(at: installed.installedVideoURL)
+        var store = try fixture.wallpaperStore()
+        store["AllSpacesAndDisplays"] = fixture.individualRecord(marker: "user-choice")
+        try fixture.writeStore(store)
+
+        XCTAssertFalse(try integration.currentInstallation().assetDroppedByCatalogRefresh)
+    }
+
     func testUninstallSelectivelyCleansOwnedDataRestoresSelectionAndResetsActiveBackups() throws {
         let fixture = try NativeAerialFixture()
         defer { fixture.remove() }

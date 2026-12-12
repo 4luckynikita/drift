@@ -121,17 +121,23 @@ public struct NativeAerialInstallationStatus: Equatable, Sendable {
     public let assetID: String?
     public let wallpaperStoreSelectsAsset: Bool
     public let sourceFingerprint: String?
+    /// macOS re-extracted its Aerial catalog, dropping Motionpaper's entry (and usually its
+    /// media), while everything else Motionpaper owns is intact and still selected. That
+    /// exact state is safe to heal by installing again.
+    public let assetDroppedByCatalogRefresh: Bool
 
     public init(
         state: NativeAerialInstallationState,
         assetID: String?,
         wallpaperStoreSelectsAsset: Bool,
-        sourceFingerprint: String? = nil
+        sourceFingerprint: String? = nil,
+        assetDroppedByCatalogRefresh: Bool = false
     ) {
         self.state = state
         self.assetID = assetID
         self.wallpaperStoreSelectsAsset = wallpaperStoreSelectsAsset
         self.sourceFingerprint = sourceFingerprint
+        self.assetDroppedByCatalogRefresh = assetDroppedByCatalogRefresh
     }
 }
 
@@ -534,10 +540,15 @@ public final class NativeAerialIntegration {
         }
 
         var manifestIsOwned = false
+        var manifestHasNoMotionpaperEntries = false
         if let data = try? readRequiredRegularFile(at: paths.manifestURL),
             let manifest = try? parseManifest(data)
         {
             manifestIsOwned = manifestRegistrationMatches(manifest, receipt: receipt)
+            let tagged = { (entries: Any?) in
+                ((entries as? [[String: Any]]) ?? []).contains { $0["source"] as? String == Self.ownerIdentifier }
+            }
+            manifestHasNoMotionpaperEntries = !tagged(manifest["assets"]) && !tagged(manifest["categories"])
         }
 
         let ownedMedia = try mediaURLs(for: [receipt.currentMedia])
@@ -550,6 +561,7 @@ public final class NativeAerialIntegration {
         }
 
         var storeSelectsAsset = false
+        var generatedSelectionMatches = false
         var selectionStateIsHealthy = false
         if let data = try? readRequiredRegularFile(at: paths.wallpaperStoreURL),
             let store = try? parseWallpaperStore(data)
@@ -563,7 +575,7 @@ public final class NativeAerialIntegration {
                 guard let value = store[key] else { return false }
                 return wallpaperTree(value, references: receipt.assetID)
             }
-            let generatedSelectionMatches =
+            generatedSelectionMatches =
                 storeSelectsAsset
                 && primaryKeys.allSatisfy { key in
                     guard let value = store[key] else { return false }
@@ -592,7 +604,10 @@ public final class NativeAerialIntegration {
             state: state,
             assetID: receipt.assetID,
             wallpaperStoreSelectsAsset: storeSelectsAsset,
-            sourceFingerprint: receipt.sourceFingerprint
+            sourceFingerprint: receipt.sourceFingerprint,
+            assetDroppedByCatalogRefresh: state == .needsRepair && manifestHasNoMotionpaperEntries
+                && generatedSelectionMatches && backupsAreComplete && !receipt.requiresFinalization
+                && transactionWorkspaceIsAbsent
         )
     }
 

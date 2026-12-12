@@ -18,8 +18,7 @@ struct LockScreenView: View {
     }
 
     private var nativeIsSupported: Bool {
-        if case .supported = nativeManager.availability { return true }
-        return false
+        nativeManager.availability.allowsActivation
     }
 
     private var nativeStatus: (label: String, color: Color) {
@@ -27,8 +26,8 @@ struct LockScreenView: View {
         if nativeManager.isWorking { return (nativeManager.operation.label, MotionpaperStyle.accent) }
         if case .unsupported = nativeManager.availability {
             return nativeManager.hasInstallation
-                ? ("Not supported on this macOS · restore available", .orange)
-                : ("Not available on this macOS", .secondary)
+                ? ("Not available on this macOS · restore available", .orange)
+                : ("Needs macOS Tahoe", .secondary)
         }
         switch nativeManager.status.state {
         case .notInstalled: return ("Off", .secondary)
@@ -183,6 +182,15 @@ struct LockScreenView: View {
                 .foregroundStyle(.orange)
             }
 
+            if case .untested(let version) = nativeManager.availability, !nativeManager.hasInstallation {
+                Label(
+                    "Not tested on \(version) yet. Motionpaper checks your wallpaper files before changing anything and keeps a backup, so Restore can undo it.",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+            }
+
             if nativeManager.isWorking {
                 ProgressView(value: nativeManager.progress, total: 1)
                     .tint(MotionpaperStyle.accent)
@@ -227,7 +235,7 @@ struct LockScreenView: View {
             }
         } footer: {
             Text(
-                "Animates the real macOS lock screen. It relies on private macOS behavior, so it only works on tested macOS versions."
+                "Animates the real macOS lock screen. It relies on private macOS behavior that an update can change."
             )
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)

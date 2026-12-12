@@ -202,7 +202,7 @@ The saver maintains the same no-audio rule and requests aspect-fill inside each 
 
 The native Lock Screen integration is a second, independent path for Tahoe. It exists because an immediate session lock may ask `loginwindow` to compose the native desktop wallpaper without starting the selected screen saver. Motionpaper transcodes an imported video or renders a built-in or custom procedural definition as an Aerial-compatible movie, registers an owned asset in the current user's private wallpaper manifest, and changes the per-user wallpaper store to a global linked Aerial selection. `WallpaperAgent` and Apple's Aerial extension render the resulting surfaces; Motionpaper never overlays or replaces authentication controls.
 
-This is an undocumented integration, not a supported Apple API. It is **EXPERIMENTAL on macOS 26.5.1 build 25F80**. Repeated Control–Command–Q, Power/Touch ID, lid close/wake, and long-loop playback are verified on one 2023 14-inch M3 Pro MacBook Pro; multiple-display Lock Screen behavior remains unverified. Activation is gated to that exact build and fails closed when required files or schema are unfamiliar.
+This is an undocumented integration, not a supported Apple API. It is **EXPERIMENTAL**, tested on macOS 26.5.1 (25F80) and 26.6.2 (25G83); other Tahoe builds may activate after a warning, and the structural checks still refuse unfamiliar files. When macOS rebuilds its Aerial catalog and drops the Motionpaper entry, the app detects that exact state (once a minute and at launch) and reinstalls the current wallpaper with the original backups untouched.
 
 The live Apple-owned paths are:
 

@@ -138,6 +138,13 @@ final class AppModel: ObservableObject {
         Task { [weak self] in
             guard let self else { return }
             let status = await self.nativeLockScreenManager.refreshStatusAndWait()
+            self.healNativeLockScreenIfNeeded(status)
+            self.nativeLockScreenManager.watchCatalog { [weak self] in
+                Task { [weak self] in
+                    guard let self else { return }
+                    self.healNativeLockScreenIfNeeded(await self.nativeLockScreenManager.refreshStatusAndWait())
+                }
+            }
             if status.state == .active, status.wallpaperStoreSelectsAsset {
                 self.synchronizeNativeLockScreenIfActive()
                 // Let the user-facing native request enter the shared encoder
@@ -853,6 +860,35 @@ final class AppModel: ObservableObject {
     private func cancelLockScreenSynchronization() {
         lockScreenSynchronizationTask?.cancel()
         lockScreenManager.cancelSynchronization()
+    }
+
+    /// macOS occasionally rebuilds its Aerial catalog, which drops Motionpaper's entry while
+    /// the lock screen still points at it. Put it back with the current wallpaper.
+    private func healNativeLockScreenIfNeeded(_ status: NativeAerialInstallationStatus) {
+        guard status.assetDroppedByCatalogRefresh, !persistenceIsReadOnly,
+            nativeLockScreenManager.availability.allowsActivation,
+            !nativeLockScreenManager.isWorking, nativeLockSynchronizationTask == nil,
+            nativeLockUserTask == nil, let item = currentWallpaper
+        else { return }
+        DiagnosticsLog.shared.record("info", "macOS rebuilt its Aerial catalog; re-adding the native lock screen")
+        nativeLockSynchronizationTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.nativeLockSynchronizationTask = nil }
+            do {
+                try await self.nativeLockScreenManager.install(
+                    item: item, selectionPolicy: .requireCurrentMotionpaperSelection)
+            } catch is CancellationError {
+                return
+            } catch {
+                self.nativeLockScreenManager.refreshStatus()
+                self.notice = AppNotice(
+                    kind: .warning,
+                    title: "Native Lock Screen needs attention",
+                    message:
+                        "macOS reset its wallpaper list and Motionpaper couldn't add yours back. Try Turn On Again on the Lock Screen page. \(error.localizedDescription)"
+                )
+            }
+        }
     }
 
     private func synchronizeNativeLockScreenIfActive() {
