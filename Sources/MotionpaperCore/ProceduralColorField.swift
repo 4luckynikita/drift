@@ -28,6 +28,9 @@ public enum ProceduralColorField {
     static let baseReach = 0.46
     static let canvasAspect = 16.0 / 9.0
     static let maximumChromaBoost = 1.8
+    /// Motion amounts at or below this are treated as still, both here and by
+    /// the live renderer's decision to keep drawing frames.
+    public static let stillMotionThreshold = 0.000_1
 
     public struct Node: Equatable, Sendable {
         /// Normalized canvas position, origin bottom-left.
@@ -85,7 +88,7 @@ public enum ProceduralColorField {
                 // The arrangement turns once per loop, so every color passes
                 // over every side of the screen. The ring breathes in and out
                 // so colors also cross the middle. A single color circles.
-                let spin = motion > 0 ? turn * phase : 0
+                let spin = motion > stillMotionThreshold ? turn * phase : 0
                 let base = count == 1 ? 0.28 : homeRadius
                 let breathe = 1 + 0.45 * min(motion, 1) * sin(2 * phase + offset)
                 let angle = homeAngle + spin

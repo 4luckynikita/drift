@@ -13,7 +13,7 @@ enum ActiveRenderSource {
     var requiresContinuousFrames: Bool {
         switch self {
         case .procedural(let definition):
-            definition.motionAmount > 0.0001
+            definition.motionAmount > ProceduralColorField.stillMotionThreshold
                 && definition.fields.contains {
                     $0.strength * $0.color.alpha > 0.0001
                 }
