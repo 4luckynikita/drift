@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- A six-scene Dark collection with two monochrome looks, cool graphite and moonlight palettes, a low ember glow, and a glassy blue-black preset. Every scene can be cloned into the gradient editor.
+
+### Changed
+
+- Menu-bar Quick Switch now keeps the active wallpaper first, includes up to two available personal items, and always retains a built-in fallback as the bundled catalog grows.
+
+### Fixed
+
+- Include the resolved procedural pixel contract in native Lock Screen source fingerprints so a tuned built-in scene cannot leave an older generated movie installed.
+
 ## [1.1.0] - 2026-09-05
 
 ### Added

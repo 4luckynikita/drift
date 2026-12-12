@@ -272,7 +272,7 @@ final class ProceduralSceneGeometryTests: XCTestCase {
         XCTAssertEqual(plan.destinationRect, CGRect(x: 0, y: 0, width: 2160, height: 3840))
     }
 
-    func testPalettesPreserveEveryCanonicalColor() {
+    func testOriginalPalettesPreserveEveryCanonicalColor() {
         let expected: [(ProceduralScene, ProceduralScenePalette)] = [
             (
                 .aurora,
@@ -314,6 +314,9 @@ final class ProceduralSceneGeometryTests: XCTestCase {
             XCTAssertEqual(scene.palette.glows.count, 3)
             XCTAssertEqual(scene.definition.palette, palette)
             XCTAssertEqual(scene.definition.fields.count, 3)
+            XCTAssertEqual(scene.definition.fields.map(\.spread), [1, 1, 1])
+            XCTAssertEqual(scene.definition.fields.map(\.strength), palette.glows.map(\.alpha))
+            XCTAssertTrue(scene.definition.fields.allSatisfy { $0.color.alpha == 1 })
             XCTAssertEqual(scene.definition.motionSpeed, 1)
             XCTAssertEqual(scene.definition.motionAmount, 1)
             XCTAssertEqual(scene.definition.fieldScale, 1)
@@ -322,6 +325,191 @@ final class ProceduralSceneGeometryTests: XCTestCase {
             let secondIDs = scene.definition.fields.map(\.id)
             XCTAssertEqual(Set(firstIDs).count, 3)
             XCTAssertEqual(firstIDs, secondIDs)
+        }
+    }
+
+    func testDarkPresetDefinitionsPreserveEveryDesignToken() {
+        let expected:
+            [(
+                scene: ProceduralScene,
+                palette: ProceduralScenePalette,
+                speed: Double,
+                motion: Double,
+                scale: Double,
+                seed: UInt64,
+                spreads: [Double]
+            )] = [
+                (
+                    .obsidian,
+                    ProceduralScenePalette(
+                        background: ProceduralRGBA(red: 0.008, green: 0.008, blue: 0.008, alpha: 1),
+                        glows: [
+                            ProceduralRGBA(red: 0.20, green: 0.20, blue: 0.20, alpha: 0.72),
+                            ProceduralRGBA(red: 0.10, green: 0.10, blue: 0.10, alpha: 0.80),
+                            ProceduralRGBA(red: 0.32, green: 0.32, blue: 0.32, alpha: 0.40),
+                        ]
+                    ),
+                    0.70,
+                    0.78,
+                    1.30,
+                    0x4F42_5349_4449_414E,
+                    [1.40, 1.22, 1.10]
+                ),
+                (
+                    .graphite,
+                    ProceduralScenePalette(
+                        background: ProceduralRGBA(red: 0.024, green: 0.031, blue: 0.043, alpha: 1),
+                        glows: [
+                            ProceduralRGBA(red: 0.34, green: 0.38, blue: 0.42, alpha: 0.70),
+                            ProceduralRGBA(red: 0.16, green: 0.19, blue: 0.24, alpha: 0.85),
+                            ProceduralRGBA(red: 0.08, green: 0.10, blue: 0.13, alpha: 0.95),
+                            ProceduralRGBA(red: 0.48, green: 0.50, blue: 0.53, alpha: 0.40),
+                        ]
+                    ),
+                    0.76,
+                    0.86,
+                    1.28,
+                    0x4752_4150_4849_5445,
+                    [1.40, 1.22, 1.10, 1.42]
+                ),
+                (
+                    .noir,
+                    ProceduralScenePalette(
+                        background: ProceduralRGBA(red: 0, green: 0, blue: 0, alpha: 1),
+                        glows: [
+                            ProceduralRGBA(red: 0.48, green: 0.48, blue: 0.48, alpha: 0.70),
+                            ProceduralRGBA(red: 0.18, green: 0.18, blue: 0.18, alpha: 0.75),
+                            ProceduralRGBA(red: 0.08, green: 0.08, blue: 0.08, alpha: 0.90),
+                        ]
+                    ),
+                    0.68,
+                    0.60,
+                    1.32,
+                    0x4E4F_4952,
+                    [1.38, 1.22, 1.10]
+                ),
+                (
+                    .moonlight,
+                    ProceduralScenePalette(
+                        background: ProceduralRGBA(red: 0.004, green: 0.016, blue: 0.051, alpha: 1),
+                        glows: [
+                            ProceduralRGBA(red: 0.24, green: 0.32, blue: 0.46, alpha: 0.72),
+                            ProceduralRGBA(red: 0.06, green: 0.16, blue: 0.32, alpha: 0.85),
+                            ProceduralRGBA(red: 0.03, green: 0.07, blue: 0.18, alpha: 0.95),
+                            ProceduralRGBA(red: 0.38, green: 0.46, blue: 0.58, alpha: 0.40),
+                        ]
+                    ),
+                    0.72,
+                    0.82,
+                    1.30,
+                    0x4D4F_4F4E_4C49_5445,
+                    [1.40, 1.22, 1.10, 1.42]
+                ),
+                (
+                    .ember,
+                    ProceduralScenePalette(
+                        background: ProceduralRGBA(red: 0.039, green: 0.008, blue: 0.004, alpha: 1),
+                        glows: [
+                            ProceduralRGBA(red: 0.50, green: 0.10, blue: 0.07, alpha: 0.72),
+                            ProceduralRGBA(red: 0.42, green: 0.16, blue: 0.03, alpha: 0.82),
+                            ProceduralRGBA(red: 0.20, green: 0.03, blue: 0.02, alpha: 0.95),
+                            ProceduralRGBA(red: 0.60, green: 0.32, blue: 0.05, alpha: 0.38),
+                        ]
+                    ),
+                    0.76,
+                    0.88,
+                    1.28,
+                    0x454D_4245_52,
+                    [1.40, 1.22, 1.10, 1.42]
+                ),
+                (
+                    .blackGlass,
+                    ProceduralScenePalette(
+                        background: ProceduralRGBA(red: 0.004, green: 0.008, blue: 0.016, alpha: 1),
+                        glows: [
+                            ProceduralRGBA(red: 0.34, green: 0.38, blue: 0.44, alpha: 0.68),
+                            ProceduralRGBA(red: 0.12, green: 0.20, blue: 0.32, alpha: 0.82),
+                            ProceduralRGBA(red: 0.05, green: 0.07, blue: 0.10, alpha: 0.95),
+                            ProceduralRGBA(red: 0.46, green: 0.50, blue: 0.56, alpha: 0.36),
+                        ]
+                    ),
+                    0.68,
+                    0.48,
+                    1.32,
+                    0x424C_4B47_4C41_5353,
+                    [1.40, 1.22, 1.10, 1.42]
+                ),
+            ]
+
+        XCTAssertEqual(
+            expected.map { $0.scene.rawValue },
+            ProceduralScene.darkCollection.map(\.rawValue)
+        )
+        for expectation in expected {
+            let definition = expectation.scene.definition
+            XCTAssertEqual(definition.palette, expectation.palette)
+            XCTAssertEqual(definition.motionSpeed, expectation.speed)
+            XCTAssertEqual(definition.motionAmount, expectation.motion)
+            XCTAssertEqual(definition.fieldScale, expectation.scale)
+            XCTAssertEqual(definition.motionSeed, expectation.seed)
+            XCTAssertEqual(definition.fields.map(\.spread), expectation.spreads)
+            XCTAssertEqual(definition.fields.map(\.strength), expectation.palette.glows.map(\.alpha))
+            XCTAssertTrue(definition.fields.allSatisfy { $0.color.alpha == 1 })
+        }
+    }
+
+    func testEveryBuiltInFieldIdentifierIsStableAndUnique() {
+        let expectedNamespaces: [(scene: ProceduralScene, prefix: String, count: Int)] = [
+            (.aurora, "A0000000", 3),
+            (.horizon, "B0000000", 3),
+            (.tide, "C0000000", 3),
+            (.obsidian, "D0000000", 3),
+            (.graphite, "E0000000", 4),
+            (.noir, "F0000000", 3),
+            (.moonlight, "10000000", 4),
+            (.ember, "20000000", 4),
+            (.blackGlass, "30000000", 4),
+        ]
+        let definitions = ProceduralScene.allCases.map(\.definition)
+        let identifiers = definitions.flatMap { $0.fields.map(\.id) }
+        XCTAssertEqual(Set(identifiers).count, identifiers.count)
+        XCTAssertEqual(
+            expectedNamespaces.map { $0.scene.rawValue },
+            ProceduralScene.allCases.map(\.rawValue)
+        )
+        for expectation in expectedNamespaces {
+            let expected = (1...expectation.count).map { index in
+                "\(expectation.prefix)-0000-4000-8000-00000000000\(index)"
+            }
+            XCTAssertEqual(
+                expectation.scene.definition.fields.map { $0.id.uuidString },
+                expected
+            )
+        }
+    }
+
+    func testDarkPresetFalloffsStayBroadAcrossTheWholeLoop() {
+        for scene in ProceduralScene.darkCollection {
+            XCTAssertNotEqual(
+                ProceduralSceneGeometry.sample(phase: 0, definition: scene.definition),
+                ProceduralSceneGeometry.sample(phase: .pi / 2, definition: scene.definition)
+            )
+            XCTAssertEqual(
+                ProceduralSceneGeometry.sample(phase: 0, definition: scene.definition),
+                ProceduralSceneGeometry.sample(phase: 2 * .pi, definition: scene.definition)
+            )
+            for step in 0...120 {
+                let phase = Double(step) / 120 * 2 * Double.pi
+                for glow in ProceduralSceneGeometry.sample(phase: phase, definition: scene.definition)
+                    .glows
+                {
+                    XCTAssertGreaterThan(
+                        glow.radiusFraction,
+                        0.85,
+                        "\(scene.name) exposed a circular field edge at step \(step)"
+                    )
+                }
+            }
         }
     }
 }

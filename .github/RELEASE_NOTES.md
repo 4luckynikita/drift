@@ -11,7 +11,7 @@ This community build is ad-hoc signed and **not notarized** because the project 
 ## What is new
 
 - Build and save custom live gradients with one to eight color fields, RGB/hex controls, field strength and spread, motion amount, speed, scale, and a repeatable motion seed.
-- Start from Aurora, Afterglow, or Moon Tide without modifying the immutable built-in preset.
+- Start from any of nine immutable built-ins: Aurora, Afterglow, Moon Tide, or the low-light Obsidian, Graphite, Noir, Moonlight, Ember, and Black Glass collection.
 - Frame every display independently with Fill/Fit, focal point, and 100–180% scene zoom—including portrait and unusual-aspect-ratio monitors.
 - Use the same canonical gradient renderer in the editor, on the desktop, in the screen-saver companion, and in the native Tahoe Lock Screen experiment.
 - Generate and reuse exact silent compatibility loops for custom gradients, with cancellation-safe preparation when a wallpaper changes mid-encode.

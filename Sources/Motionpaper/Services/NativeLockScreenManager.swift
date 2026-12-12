@@ -1294,6 +1294,7 @@ final class NativeLockScreenManager: ObservableObject {
         let payload = NativeWallpaperSourceFingerprintPayload(
             mediaPreparationRevision: nativeMediaPreparationRevision,
             wallpaper: item,
+            proceduralPixels: item.source.proceduralDefinition.map(ProceduralPixelContract.init),
             liveFileIdentity: liveFileIdentity
         )
         let encoder = JSONEncoder()
@@ -1494,6 +1495,7 @@ private struct NativeAerialDiskReceipt: Decodable {
 private struct NativeWallpaperSourceFingerprintPayload: Encodable {
     let mediaPreparationRevision: Int
     let wallpaper: WallpaperItem
+    let proceduralPixels: ProceduralPixelContract?
     let liveFileIdentity: NativeWallpaperLiveFileIdentity?
 }
 

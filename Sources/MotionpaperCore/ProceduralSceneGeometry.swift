@@ -411,50 +411,143 @@ public enum ProceduralSceneGeometry {
 extension ProceduralScene {
     public var definition: ProceduralGradientDefinition {
         let background: ProceduralRGBA
-        let colors: [(ProceduralRGBA, Double)]
+        let fields: [(color: ProceduralRGBA, strength: Double, spread: Double)]
         let fieldIDs: [UUID]
+        let motionSpeed: Double
+        let motionAmount: Double
+        let fieldScale: Double
+        let motionSeed: UInt64
 
         switch self {
         case .aurora:
             background = ProceduralRGBA(red: 0.008, green: 0.010, blue: 0.052, alpha: 1)
-            colors = [
-                (ProceduralRGBA(red: 0.36, green: 0.07, blue: 0.92, alpha: 1), 0.86),
-                (ProceduralRGBA(red: 0.02, green: 0.46, blue: 1.00, alpha: 1), 0.72),
-                (ProceduralRGBA(red: 1.00, green: 0.17, blue: 0.32, alpha: 1), 0.56),
+            fields = [
+                (ProceduralRGBA(red: 0.36, green: 0.07, blue: 0.92, alpha: 1), 0.86, 1),
+                (ProceduralRGBA(red: 0.02, green: 0.46, blue: 1.00, alpha: 1), 0.72, 1),
+                (ProceduralRGBA(red: 1.00, green: 0.17, blue: 0.32, alpha: 1), 0.56, 1),
             ]
             fieldIDs = Self.auroraFieldIDs
+            motionSpeed = 1
+            motionAmount = 1
+            fieldScale = 1
+            motionSeed = 0
         case .horizon:
             background = ProceduralRGBA(red: 0.020, green: 0.006, blue: 0.025, alpha: 1)
-            colors = [
-                (ProceduralRGBA(red: 1.00, green: 0.13, blue: 0.07, alpha: 1), 0.78),
-                (ProceduralRGBA(red: 1.00, green: 0.50, blue: 0.06, alpha: 1), 0.66),
-                (ProceduralRGBA(red: 0.43, green: 0.07, blue: 0.78, alpha: 1), 0.58),
+            fields = [
+                (ProceduralRGBA(red: 1.00, green: 0.13, blue: 0.07, alpha: 1), 0.78, 1),
+                (ProceduralRGBA(red: 1.00, green: 0.50, blue: 0.06, alpha: 1), 0.66, 1),
+                (ProceduralRGBA(red: 0.43, green: 0.07, blue: 0.78, alpha: 1), 0.58, 1),
             ]
             fieldIDs = Self.horizonFieldIDs
+            motionSpeed = 1
+            motionAmount = 1
+            fieldScale = 1
+            motionSeed = 0
         case .tide:
             background = ProceduralRGBA(red: 0.002, green: 0.012, blue: 0.035, alpha: 1)
-            colors = [
-                (ProceduralRGBA(red: 0.00, green: 0.34, blue: 0.70, alpha: 1), 0.74),
-                (ProceduralRGBA(red: 0.05, green: 0.72, blue: 0.82, alpha: 1), 0.52),
-                (ProceduralRGBA(red: 0.17, green: 0.10, blue: 0.68, alpha: 1), 0.66),
+            fields = [
+                (ProceduralRGBA(red: 0.00, green: 0.34, blue: 0.70, alpha: 1), 0.74, 1),
+                (ProceduralRGBA(red: 0.05, green: 0.72, blue: 0.82, alpha: 1), 0.52, 1),
+                (ProceduralRGBA(red: 0.17, green: 0.10, blue: 0.68, alpha: 1), 0.66, 1),
             ]
             fieldIDs = Self.tideFieldIDs
+            motionSpeed = 1
+            motionAmount = 1
+            fieldScale = 1
+            motionSeed = 0
+        case .obsidian:
+            background = ProceduralRGBA(red: 0.008, green: 0.008, blue: 0.008, alpha: 1)
+            fields = [
+                (ProceduralRGBA(red: 0.20, green: 0.20, blue: 0.20, alpha: 1), 0.72, 1.40),
+                (ProceduralRGBA(red: 0.10, green: 0.10, blue: 0.10, alpha: 1), 0.80, 1.22),
+                (ProceduralRGBA(red: 0.32, green: 0.32, blue: 0.32, alpha: 1), 0.40, 1.10),
+            ]
+            fieldIDs = Self.obsidianFieldIDs
+            motionSpeed = 0.70
+            motionAmount = 0.78
+            fieldScale = 1.30
+            motionSeed = 0x4F42_5349_4449_414E
+        case .graphite:
+            background = ProceduralRGBA(red: 0.024, green: 0.031, blue: 0.043, alpha: 1)
+            fields = [
+                (ProceduralRGBA(red: 0.34, green: 0.38, blue: 0.42, alpha: 1), 0.70, 1.40),
+                (ProceduralRGBA(red: 0.16, green: 0.19, blue: 0.24, alpha: 1), 0.85, 1.22),
+                (ProceduralRGBA(red: 0.08, green: 0.10, blue: 0.13, alpha: 1), 0.95, 1.10),
+                (ProceduralRGBA(red: 0.48, green: 0.50, blue: 0.53, alpha: 1), 0.40, 1.42),
+            ]
+            fieldIDs = Self.graphiteFieldIDs
+            motionSpeed = 0.76
+            motionAmount = 0.86
+            fieldScale = 1.28
+            motionSeed = 0x4752_4150_4849_5445
+        case .noir:
+            background = ProceduralRGBA(red: 0, green: 0, blue: 0, alpha: 1)
+            fields = [
+                (ProceduralRGBA(red: 0.48, green: 0.48, blue: 0.48, alpha: 1), 0.70, 1.38),
+                (ProceduralRGBA(red: 0.18, green: 0.18, blue: 0.18, alpha: 1), 0.75, 1.22),
+                (ProceduralRGBA(red: 0.08, green: 0.08, blue: 0.08, alpha: 1), 0.90, 1.10),
+            ]
+            fieldIDs = Self.noirFieldIDs
+            motionSpeed = 0.68
+            motionAmount = 0.60
+            fieldScale = 1.32
+            motionSeed = 0x4E4F_4952
+        case .moonlight:
+            background = ProceduralRGBA(red: 0.004, green: 0.016, blue: 0.051, alpha: 1)
+            fields = [
+                (ProceduralRGBA(red: 0.24, green: 0.32, blue: 0.46, alpha: 1), 0.72, 1.40),
+                (ProceduralRGBA(red: 0.06, green: 0.16, blue: 0.32, alpha: 1), 0.85, 1.22),
+                (ProceduralRGBA(red: 0.03, green: 0.07, blue: 0.18, alpha: 1), 0.95, 1.10),
+                (ProceduralRGBA(red: 0.38, green: 0.46, blue: 0.58, alpha: 1), 0.40, 1.42),
+            ]
+            fieldIDs = Self.moonlightFieldIDs
+            motionSpeed = 0.72
+            motionAmount = 0.82
+            fieldScale = 1.30
+            motionSeed = 0x4D4F_4F4E_4C49_5445
+        case .ember:
+            background = ProceduralRGBA(red: 0.039, green: 0.008, blue: 0.004, alpha: 1)
+            fields = [
+                (ProceduralRGBA(red: 0.50, green: 0.10, blue: 0.07, alpha: 1), 0.72, 1.40),
+                (ProceduralRGBA(red: 0.42, green: 0.16, blue: 0.03, alpha: 1), 0.82, 1.22),
+                (ProceduralRGBA(red: 0.20, green: 0.03, blue: 0.02, alpha: 1), 0.95, 1.10),
+                (ProceduralRGBA(red: 0.60, green: 0.32, blue: 0.05, alpha: 1), 0.38, 1.42),
+            ]
+            fieldIDs = Self.emberFieldIDs
+            motionSpeed = 0.76
+            motionAmount = 0.88
+            fieldScale = 1.28
+            motionSeed = 0x454D_4245_52
+        case .blackGlass:
+            background = ProceduralRGBA(red: 0.004, green: 0.008, blue: 0.016, alpha: 1)
+            fields = [
+                (ProceduralRGBA(red: 0.34, green: 0.38, blue: 0.44, alpha: 1), 0.68, 1.40),
+                (ProceduralRGBA(red: 0.12, green: 0.20, blue: 0.32, alpha: 1), 0.82, 1.22),
+                (ProceduralRGBA(red: 0.05, green: 0.07, blue: 0.10, alpha: 1), 0.95, 1.10),
+                (ProceduralRGBA(red: 0.46, green: 0.50, blue: 0.56, alpha: 1), 0.36, 1.42),
+            ]
+            fieldIDs = Self.blackGlassFieldIDs
+            motionSpeed = 0.68
+            motionAmount = 0.48
+            fieldScale = 1.32
+            motionSeed = 0x424C_4B47_4C41_5353
         }
 
+        precondition(fieldIDs.count == fields.count)
         return ProceduralGradientDefinition(
             background: background,
-            fields: zip(fieldIDs, colors).map { id, colorAndStrength in
+            fields: zip(fieldIDs, fields).map { id, field in
                 ProceduralGradientField(
                     id: id,
-                    color: colorAndStrength.0,
-                    strength: colorAndStrength.1,
-                    spread: 1
+                    color: field.color,
+                    strength: field.strength,
+                    spread: field.spread
                 )
             },
-            motionSpeed: 1,
-            motionAmount: 1,
-            fieldScale: 1,
-            motionSeed: 0
+            motionSpeed: motionSpeed,
+            motionAmount: motionAmount,
+            fieldScale: fieldScale,
+            motionSeed: motionSeed
         )
     }
 
@@ -462,13 +555,28 @@ extension ProceduralScene {
         definition.palette
     }
 
-    private static let auroraFieldIDs = fixedFieldIDs(prefix: "A")
-    private static let horizonFieldIDs = fixedFieldIDs(prefix: "B")
-    private static let tideFieldIDs = fixedFieldIDs(prefix: "C")
+    private static let auroraFieldIDs = fixedFieldIDs(namespace: 0xA0, count: 3)
+    private static let horizonFieldIDs = fixedFieldIDs(namespace: 0xB0, count: 3)
+    private static let tideFieldIDs = fixedFieldIDs(namespace: 0xC0, count: 3)
+    private static let obsidianFieldIDs = fixedFieldIDs(namespace: 0xD0, count: 3)
+    private static let graphiteFieldIDs = fixedFieldIDs(namespace: 0xE0, count: 4)
+    private static let noirFieldIDs = fixedFieldIDs(namespace: 0xF0, count: 3)
+    private static let moonlightFieldIDs = fixedFieldIDs(namespace: 0x10, count: 4)
+    private static let emberFieldIDs = fixedFieldIDs(namespace: 0x20, count: 4)
+    private static let blackGlassFieldIDs = fixedFieldIDs(namespace: 0x30, count: 4)
 
-    private static func fixedFieldIDs(prefix: Character) -> [UUID] {
-        (1...3).map { index in
-            UUID(uuidString: "\(prefix)0000000-0000-4000-8000-00000000000\(index)")!
+    private static func fixedFieldIDs(namespace: UInt8, count: Int) -> [UUID] {
+        precondition((1...Int(UInt8.max)).contains(count))
+        return (1...count).map { index in
+            UUID(
+                uuid: (
+                    namespace, 0x00, 0x00, 0x00,
+                    0x00, 0x00,
+                    0x40, 0x00,
+                    0x80, 0x00,
+                    0x00, 0x00, 0x00, 0x00, 0x00, UInt8(index)
+                )
+            )
         }
     }
 }

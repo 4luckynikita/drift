@@ -39,11 +39,22 @@ struct LibraryView: View {
                             Label("Blank Canvas", systemImage: "square.fill")
                         }
                         Divider()
-                        ForEach(ProceduralScene.allCases) { scene in
-                            Button {
-                                beginNewGradient(from: scene)
-                            } label: {
-                                Label(scene.name, systemImage: "circle.hexagongrid.fill")
+                        Section("Color") {
+                            ForEach(ProceduralScene.colorCollection) { scene in
+                                Button {
+                                    beginNewGradient(from: scene)
+                                } label: {
+                                    Label(scene.name, systemImage: "circle.hexagongrid.fill")
+                                }
+                            }
+                        }
+                        Section("Dark") {
+                            ForEach(ProceduralScene.darkCollection) { scene in
+                                Button {
+                                    beginNewGradient(from: scene)
+                                } label: {
+                                    Label(scene.name, systemImage: "circle.lefthalf.filled")
+                                }
                             }
                         }
                     } label: {
