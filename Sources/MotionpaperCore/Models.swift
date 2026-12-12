@@ -245,9 +245,9 @@ public enum EnergyProfile: String, Codable, CaseIterable, Identifiable, Sendable
 
     public var detail: String {
         switch self {
-        case .automatic: "Balances fluid motion with power and thermal conditions."
-        case .batterySaver: "Caps rendering at 30 fps and rests in Low Power Mode."
-        case .maximum: "Targets the source's full cadence, up to the display's refresh rate."
+        case .automatic: "Smooth motion that eases off when your Mac is busy or hot."
+        case .batterySaver: "Lower frame rate, and pauses in Low Power Mode."
+        case .maximum: "Full frame rate, up to your display's refresh rate."
         }
     }
 }

@@ -22,9 +22,7 @@ final class StatusBarController: NSObject {
         super.init()
 
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "wave.3.right.circle.fill", accessibilityDescription: "Motionpaper")
-            image?.isTemplate = true
-            button.image = image
+            button.image = Self.menuBarImage(Self.idleSymbol)
             button.toolTip = "Motionpaper — \(model.playbackStatus.label)"
             button.target = self
             button.action = #selector(togglePopover(_:))
@@ -53,12 +51,10 @@ final class StatusBarController: NSObject {
                 }
                 button?.toolTip = "Motionpaper — \(notice.title)"
             } else {
-                symbol = status.isFailure ? "exclamationmark.triangle.fill" : "wave.3.right.circle.fill"
+                symbol = status.isFailure ? "exclamationmark.triangle.fill" : Self.idleSymbol
                 button?.toolTip = "Motionpaper — \(status.label)"
             }
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Motionpaper")
-            image?.isTemplate = true
-            button?.image = image
+            button?.image = Self.menuBarImage(symbol)
         }
     }
 
@@ -71,6 +67,17 @@ final class StatusBarController: NSObject {
             popover.contentViewController?.view.window?.makeKey()
         }
     }
+
+    private static let idleSymbol = "water.waves"
+
+    /// Menu bar symbols at the size system status items use; the default
+    /// configuration renders noticeably smaller than its neighbors.
+    private static func menuBarImage(_ symbol: String) -> NSImage? {
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Motionpaper")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+        image?.isTemplate = true
+        return image
+    }
 }
 
 private extension PlaybackStatus {
@@ -78,4 +85,5 @@ private extension PlaybackStatus {
         if case .failed = self { return true }
         return false
     }
+
 }

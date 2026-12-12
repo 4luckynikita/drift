@@ -7,7 +7,6 @@ struct GradientEditorConfiguration: Identifiable {
     let replacingItemID: UUID?
     let title: String
     let definition: ProceduralGradientDefinition
-    let originLabel: String
     let honorReduceMotion: Bool
 
     var isEditing: Bool { replacingItemID != nil }
@@ -68,16 +67,8 @@ struct GradientEditorView: View {
 
     private var editorHeader: some View {
         HStack(spacing: 14) {
-            Image(systemName: "paintpalette.fill")
-                .font(.title2)
-                .foregroundStyle(MotionpaperStyle.accent)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(configuration.isEditing ? "Edit Gradient" : "Create Gradient")
-                    .font(.title2.bold())
-                Text(configuration.originLabel)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(configuration.isEditing ? "Edit Gradient" : "New Gradient")
+                .font(.title2.bold())
             Spacer()
             Button("Reset") {
                 title = configuration.title
@@ -136,39 +127,15 @@ struct GradientEditorView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Label("Exact live preview", systemImage: "checkmark.seal.fill")
+                Text("NAME")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+                TextField("Gradient name", text: $title)
+                    .textFieldStyle(.roundedBorder)
                     .font(.headline)
-                    .foregroundStyle(.green)
-                Text(
-                    "This is the same renderer used on the desktop and in Motionpaper's native Lock Screen copy. Changes remain a private draft until you save."
-                )
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Gradient name")
             }
 
-            GlassPanel {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("MOTION PATTERN")
-                        .font(.caption2.bold())
-                        .foregroundStyle(.tertiary)
-                    Text("Seed \(draft.motionSeed)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                    Button {
-                        regenerateMotionPattern()
-                    } label: {
-                        Label("Regenerate Motion", systemImage: "dice.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                    Text("Colors stay the same; only their repeatable paths change.")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(14)
-            }
             Spacer(minLength: 0)
         }
         .padding(22)
@@ -177,74 +144,69 @@ struct GradientEditorView: View {
     private var controlsColumn: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("NAME")
-                        .font(.caption.bold())
-                        .foregroundStyle(.secondary)
-                    TextField("Gradient name", text: $title)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.headline)
-                        .accessibilityLabel("Gradient name")
-                }
-
-                editorSection(title: "Canvas", subtitle: "Used by single-color gradients, which fade into it.") {
-                    RGBColorEditor(
+                editorSection(title: "Background", subtitle: "Shows through when there's only one color.") {
+                    ColorRow(
                         title: "Background",
                         color: $draft.background,
                         onValidityChange: { updateColorValidity(id: "background", isValid: $0) }
                     )
                 }
 
-                editorSection(
-                    title: "Motion",
-                    subtitle: "Wallpaper speed is multiplied by the app-wide speed in Playback."
-                ) {
+                editorSection(title: "Motion") {
                     VStack(spacing: 14) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Picker("Movement", selection: $draft.motionStyle) {
+                            Picker("Style", selection: $draft.motionStyle) {
                                 ForEach(ProceduralMotionStyle.allCases) { style in
                                     Text(style.name).tag(style)
                                 }
                             }
                             .pickerStyle(.segmented)
+                            .labelsHidden()
                             Text(draft.motionStyle.summary)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         ValueSlider(
-                            title: "Gradient speed",
+                            title: "Speed",
                             value: $draft.motionSpeed,
                             range: ProceduralGradientDefinition.motionSpeedRange,
                             step: 0.05,
                             formattedValue: { String(format: "%.2f×", $0) }
                         )
                         ValueSlider(
-                            title: "Motion amount",
+                            title: "Movement",
                             value: $draft.motionAmount,
                             range: ProceduralGradientDefinition.motionAmountRange,
                             step: 0.05,
                             formattedValue: { "\(Int(($0 * 100).rounded()))%" }
                         )
                         ValueSlider(
-                            title: "Overall field scale",
+                            title: "Color size",
                             value: $draft.fieldScale,
                             range: ProceduralGradientDefinition.fieldScaleRange,
                             step: 0.05,
                             formattedValue: { "\(Int(($0 * 100).rounded()))%" }
                         )
+                        HStack {
+                            Spacer()
+                            Button {
+                                regenerateMotionPattern()
+                            } label: {
+                                Label("Shuffle Paths", systemImage: "shuffle")
+                            }
+                            .help("Keep the colors, but give them new paths")
+                        }
                     }
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Color Fields").font(.headline)
-                            Text(
-                                "Colors share the canvas and blend where they meet. Strength sets a color’s share; spread sets how softly it blends."
-                            )
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            Text("Colors").font(.headline)
+                            Text("Strength sets how much room a color takes. Softness sets how gently it blends.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text("\(draft.fields.count) / 8")
@@ -274,7 +236,7 @@ struct GradientEditorView: View {
                         addField()
                     } label: {
                         Label(
-                            draft.fields.count >= 6 ? "Add Advanced Field" : "Add Color Field",
+                            "Add Color",
                             systemImage: "plus.circle.fill"
                         )
                         .frame(maxWidth: .infinity)
@@ -284,9 +246,7 @@ struct GradientEditorView: View {
 
                     if draft.fields.count >= 6 {
                         Text(
-                            draft.fields.count == 6
-                                ? "Six fields is the recommended maximum for smooth battery-friendly playback. Two additional fields are available for advanced compositions."
-                                : "Advanced field count: richer overlap uses more rendering work on every display."
+                            "More than six colors uses more power, and neighboring colors can blend together."
                         )
                         .font(.caption2)
                         .foregroundStyle(.orange)
@@ -300,9 +260,6 @@ struct GradientEditorView: View {
 
     private var actionBar: some View {
         HStack {
-            Text(configuration.isEditing ? "Saving updates this library item." : "Saving adds a new library item.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
             Spacer()
             Button("Cancel", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
@@ -322,14 +279,16 @@ struct GradientEditorView: View {
 
     private func editorSection<Content: View>(
         title: String,
-        subtitle: String,
+        subtitle: String? = nil,
         @ViewBuilder content: () -> Content
     ) -> some View {
         GlassPanel {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.headline)
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    if let subtitle {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 content()
             }
@@ -448,24 +407,24 @@ private struct GradientFieldEditor: View {
                         .fill(Color(nsColor: field.color.nsColor))
                         .frame(width: 12, height: 12)
                         .overlay { Circle().stroke(.white.opacity(0.55), lineWidth: 1) }
-                    Text("Field \(index + 1)").font(.subheadline.bold())
+                    Text("Color \(index + 1)").font(.subheadline.bold())
                     Spacer()
                     Button(action: moveUp) { Image(systemName: "arrow.up") }
                         .disabled(!canMoveUp)
-                        .help("Move field up")
+                        .help("Move up")
                     Button(action: moveDown) { Image(systemName: "arrow.down") }
                         .disabled(!canMoveDown)
-                        .help("Move field down")
+                        .help("Move down")
                     Button(action: duplicate) { Image(systemName: "plus.square.on.square") }
                         .disabled(!canDuplicate)
-                        .help("Duplicate field")
+                        .help("Duplicate")
                     Button(role: .destructive, action: remove) { Image(systemName: "trash") }
                         .disabled(!canRemove)
-                        .help(canRemove ? "Remove field" : "A gradient needs at least one field")
+                        .help(canRemove ? "Remove" : "A gradient needs at least one color")
                 }
                 .buttonStyle(.borderless)
 
-                RGBColorEditor(
+                ColorRow(
                     title: "Color",
                     color: $field.color,
                     onValidityChange: onColorValidityChange
@@ -478,7 +437,7 @@ private struct GradientFieldEditor: View {
                     formattedValue: { "\(Int(($0 * 100).rounded()))%" }
                 )
                 ValueSlider(
-                    title: "Spread",
+                    title: "Softness",
                     value: $field.spread,
                     range: ProceduralGradientField.spreadRange,
                     step: 0.05,
@@ -506,17 +465,18 @@ private struct ValueSlider: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            Slider(value: $value, in: range, step: step)
-                .tint(MotionpaperStyle.accent)
-                .accessibilityLabel(title)
-                .accessibilityValue(formattedValue(value))
+            Slider(value: $value, in: range) { isEditing in
+                // Snap once the drag ends; a stepped slider would draw tick marks.
+                if !isEditing { value = (value / step).rounded() * step }
+            }
+            .tint(MotionpaperStyle.accent)
+            .accessibilityLabel(title)
+            .accessibilityValue(formattedValue(value))
         }
     }
 }
 
-private struct RGBColorEditor: View {
-    enum Channel { case red, green, blue }
-
+private struct ColorRow: View {
     let title: String
     @Binding var color: ProceduralRGBA
     let onValidityChange: (Bool) -> Void
@@ -550,7 +510,6 @@ private struct RGBColorEditor: View {
                     supportsOpacity: false
                 )
                 .labelsHidden()
-                Text(title).font(.caption.weight(.semibold))
                 Spacer()
                 TextField("#RRGGBB", text: $hexText)
                     .font(.system(.caption, design: .monospaced))
@@ -569,17 +528,10 @@ private struct RGBColorEditor: View {
             }
 
             if !hexIsValid {
-                Text("Enter a six-digit hexadecimal color, such as #7A5CFF.")
+                Text("Use a hex color like #7A5CFF.")
                     .font(.caption2)
                     .foregroundStyle(.red)
                     .accessibilityLabel("Invalid hexadecimal color")
-            }
-
-            HStack(spacing: 8) {
-                RGBChannelField(label: "R", value: channelBinding(.red))
-                RGBChannelField(label: "G", value: channelBinding(.green))
-                RGBChannelField(label: "B", value: channelBinding(.blue))
-                Spacer(minLength: 0)
             }
         }
         .onAppear { onValidityChange(hexIsValid) }
@@ -599,51 +551,11 @@ private struct RGBColorEditor: View {
         }
     }
 
-    private func channelBinding(_ channel: Channel) -> Binding<Int> {
-        Binding(
-            get: {
-                let value: Double
-                switch channel {
-                case .red: value = color.red
-                case .green: value = color.green
-                case .blue: value = color.blue
-                }
-                return Int((value * 255).rounded())
-            },
-            set: { proposed in
-                let value = Double(min(max(proposed, 0), 255)) / 255
-                switch channel {
-                case .red: color.red = value
-                case .green: color.green = value
-                case .blue: color.blue = value
-                }
-                color.alpha = 1
-            }
-        )
-    }
-
     private func commitHex() {
         if let parsed = ProceduralRGBA(hexRGB: hexText) {
             color = parsed
         }
         hexText = color.hexRGB
-    }
-}
-
-private struct RGBChannelField: View {
-    let label: String
-    @Binding var value: Int
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text(label)
-                .font(.caption2.bold())
-                .foregroundStyle(.secondary)
-            TextField(label, value: $value, format: .number)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 48)
-                .accessibilityLabel("\(label) color channel")
-        }
     }
 }
 

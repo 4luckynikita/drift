@@ -6,7 +6,7 @@ This document describes Motionpaper's optional native Aerial experiment. It is s
 
 ## Why there are two integrations
 
-On Tahoe, locking the session immediately does not necessarily start the selected third-party screen saver. macOS may instead compose the Lock Screen over the current system wallpaper. That is why Motionpaper's screen-saver preview and **Start Selected Screen Saver** action can work while Control–Command–Q still shows a static or black background.
+On Tahoe, locking the session immediately does not necessarily start the selected third-party screen saver. macOS may instead compose the Lock Screen over the current system wallpaper. That is why Motionpaper's screen-saver preview and **Start Screen Saver** action can work while Control–Command–Q still shows a static or black background.
 
 The native experiment targets that other path. It registers a prepared Motionpaper video as a per-user Aerial asset and selects it through the same private wallpaper-store shape used by Apple's linked dynamic wallpapers. `WallpaperAgent` and Apple's Aerial extension remain responsible for rendering the desktop and Lock Screen surfaces. Motionpaper does not draw over the password field, replace authentication UI, or intercept the lock shortcut or power button.
 
@@ -106,7 +106,7 @@ An interrupted operation may be reported as **Needs Repair** on the next launch.
 
 The transaction and fault-injection suite models filesystem errors and process interruption. It does not establish crash-consistent persistence across sudden power loss, so that stronger guarantee is not claimed.
 
-After commit, Motionpaper ends the pause and independently requires both a fresh trusted `WallpaperAgent` (excluding the frozen identities) and the expected committed native state. A non-clean watchdog result is logged as a warning if those authoritative checks pass. Failure of either authoritative check leaves a receipt-backed, recoverable installation rather than silently reverting files while a wallpaper process may be reading them. Refresh status, then use Re-enable or Restore Original Setup.
+After commit, Motionpaper ends the pause and independently requires both a fresh trusted `WallpaperAgent` (excluding the frozen identities) and the expected committed native state. A non-clean watchdog result is logged as a warning if those authoritative checks pass. Failure of either authoritative check leaves a receipt-backed, recoverable installation rather than silently reverting files while a wallpaper process may be reading them. Refresh status, then use Re-enable or Restore Previous Wallpaper.
 
 ## Disable and restore behavior
 
@@ -126,7 +126,7 @@ If the wallpaper becomes grey, black, stale, or absent:
 
 1. Do not disable SIP, turn off authenticated-root protection, change authorization rules, or replace files under `/System`.
 2. If System Settings still works, select a non-Motionpaper wallpaper. Then reopen Motionpaper and disable the native integration. Motionpaper will preserve the newer manual choice while removing data it can prove it owns.
-3. If Motionpaper reports **Needs Repair** and offers Restore Original Setup, keep `Native Lock Screen/Backups` intact and use that action. If no Restore action is offered, Motionpaper lacks enough verified ownership metadata to mutate the files safely; preserve the folder, export diagnostics from About, and file an issue instead of deleting anything manually.
+3. If Motionpaper reports **Needs Repair** and offers Restore Previous Wallpaper, keep `Native Lock Screen/Backups` intact and use that action. If no Restore action is offered, Motionpaper lacks enough verified ownership metadata to mutate the files safely; preserve the folder, export diagnostics from Settings, and file an issue instead of deleting anything manually.
 4. If the wallpaper picker is stale after a successful restore, log out and back in. Restarting the current user's wallpaper agent may also refresh it, but save work first because the desktop can flash.
 5. If neither Motionpaper nor System Settings can restore the wallpaper, preserve the backup directory and open an issue with the macOS build number and Motionpaper diagnostics. Do not publish a personal source video or a backup that contains private local paths.
 
@@ -156,7 +156,7 @@ Those boundaries are intentional. Authentication and system-integrity modificati
 - **OS updates can break it.** A private schema, provider behavior, cache rule, or media requirement can change without deprecation or notice. Motionpaper therefore allows new activation only on 26.5.1 build `25F80` until another build is audited; restore remains available.
 - **The screen-saver companion remains the fallback.** It uses a public framework and can show an exact staged copy of the selected Motionpaper gradient or video, but immediate locking may still choose the native wallpaper instead of starting that saver.
 
-When testing a candidate build, exercise at least three consecutive lock/unlock cycles before restoring the original setup, then leave one lock active beyond the source movie's duration. Test Control–Command–Q, the power/Touch ID button, lid close/wake, and **Start Selected Screen Saver** independently; one successful first lock is not sufficient validation.
+When testing a candidate build, exercise at least three consecutive lock/unlock cycles before restoring the original setup, then leave one lock active beyond the source movie's duration. Test Control–Command–Q, the power/Touch ID button, lid close/wake, and **Start Screen Saver** independently; one successful first lock is not sufficient validation.
 
 ## Research and security references
 

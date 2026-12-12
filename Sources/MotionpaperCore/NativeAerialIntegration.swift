@@ -172,7 +172,7 @@ public enum NativeAerialIntegrationError: LocalizedError {
         case .wallpaperSelectionChanged:
             "The macOS wallpaper selection changed after Motionpaper activated it. Automatic sync was cancelled."
         case .mixedWallpaperSelection(let key):
-            "Motionpaper found both its native wallpaper and a newer wallpaper choice inside \(key). To preserve that newer choice, select one normal macOS wallpaper on every display and Space, then retry Restore Original Setup. No files were changed."
+            "Motionpaper found both its native wallpaper and a newer wallpaper choice inside \(key). To preserve that newer choice, select one normal macOS wallpaper on every display and Space, then retry Restore Previous Wallpaper. No files were changed."
         case .recoveryRequired(let url):
             "A previous native-wallpaper operation could not be rolled back completely. Motionpaper preserved its recovery snapshots at \(url.path) and will not make another change automatically. Keep the Native Lock Screen backup folder intact and export diagnostics before filing an issue."
         case .unsafePathConfiguration(let reason):
