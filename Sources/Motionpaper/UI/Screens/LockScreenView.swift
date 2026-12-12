@@ -65,7 +65,9 @@ struct LockScreenView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "This is experimental. Motionpaper adds your wallpaper to macOS's built-in Aerial wallpapers and selects it, which replaces your current desktop wallpaper and screen saver choice. The wallpaper service restarts briefly. Your previous setup is backed up, and Restore puts it back."
+                nativeManager.hasInstallation
+                    ? "This replaces your current desktop wallpaper and screen saver choice with Motionpaper's. The wallpaper service restarts briefly. Restore still returns to the wallpaper you had before you first turned this on."
+                    : "This is experimental. Motionpaper adds your wallpaper to macOS's built-in Aerial wallpapers and selects it, which replaces your current desktop wallpaper and screen saver choice. The wallpaper service restarts briefly. Your current setup is backed up, and Restore puts it back."
             )
         }
         .confirmationDialog(
@@ -180,7 +182,9 @@ struct LockScreenView: View {
                     Text(
                         "• Adds your wallpaper to macOS's Aerial wallpapers and selects it for the desktop and lock screen."
                     )
-                    Text("• Backs up your current wallpaper settings so Restore can put them back.")
+                    Text(
+                        "• Backs up your wallpaper settings the first time you turn it on, so Restore can put them back."
+                    )
                     Text("• Briefly restarts the macOS wallpaper service when turning on, updating, or restoring.")
                     Text("• Stays selected if Motionpaper quits, until you restore.")
                     Text("• Never needs administrator access or changes system security settings.")

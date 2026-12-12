@@ -465,10 +465,13 @@ private struct ValueSlider: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            Slider(value: $value, in: range) { _ in value = (value / step).rounded() * step }
-                .tint(MotionpaperStyle.accent)
-                .accessibilityLabel(title)
-                .accessibilityValue(formattedValue(value))
+            Slider(value: $value, in: range) { isEditing in
+                // Snap once the drag ends; a stepped slider would draw tick marks.
+                if !isEditing { value = (value / step).rounded() * step }
+            }
+            .tint(MotionpaperStyle.accent)
+            .accessibilityLabel(title)
+            .accessibilityValue(formattedValue(value))
         }
     }
 }

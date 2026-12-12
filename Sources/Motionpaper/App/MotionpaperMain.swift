@@ -27,7 +27,7 @@ enum MotionpaperMain {
         if let index = arguments.firstIndex(of: "--render-screenshot") {
             guard arguments.indices.contains(index + 2) else {
                 fputs(
-                    "usage: --render-screenshot <library|displays|playback|general|lockScreen|about|editor|dark-presets> <output.png>\n",
+                    "usage: --render-screenshot <library|displays|lockScreen|settings|editor|dark-presets> <output.png>\n",
                     stderr)
                 Darwin.exit(64)
             }
