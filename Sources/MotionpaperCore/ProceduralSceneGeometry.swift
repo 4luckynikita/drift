@@ -120,13 +120,6 @@ public struct ProceduralGradientDefinition: Codable, Equatable, Sendable {
         self.motionSeed = motionSeed
     }
 
-    public var palette: ProceduralScenePalette {
-        ProceduralScenePalette(
-            background: background.repaired(),
-            glows: fields.map(\.effectiveColor)
-        )
-    }
-
     public func repaired() -> ProceduralGradientDefinition {
         ProceduralGradientDefinition(
             background: background,
@@ -193,54 +186,6 @@ public struct ProceduralGradientDefinition: Codable, Equatable, Sendable {
     }
 }
 
-/// The canonical colors for a built-in procedural scene.
-public struct ProceduralScenePalette: Equatable, Sendable {
-    public let background: ProceduralRGBA
-    public let glows: [ProceduralRGBA]
-
-    public init(background: ProceduralRGBA, glows: [ProceduralRGBA]) {
-        self.background = background
-        self.glows = glows
-    }
-}
-
-/// Geometry for one glow and its accompanying ribbon in canonical scene space.
-public struct ProceduralGlowSample: Equatable, Sendable {
-    /// Unit-space center, relative to the canonical scene bounds.
-    public let center: NormalizedPoint
-    /// Radius divided by the canonical scene's long edge.
-    public let radiusFraction: Double
-    /// Unit-space ribbon center, relative to the canonical scene bounds.
-    public let ribbonCenter: NormalizedPoint
-    /// Unit vector along the ribbon gradient's normal.
-    public let ribbonDirection: CGVector
-    /// Ribbon half-width divided by the canonical scene's long edge.
-    public let ribbonHalfWidthFraction: Double
-
-    public init(
-        center: NormalizedPoint,
-        radiusFraction: Double,
-        ribbonCenter: NormalizedPoint,
-        ribbonDirection: CGVector,
-        ribbonHalfWidthFraction: Double
-    ) {
-        self.center = center
-        self.radiusFraction = radiusFraction
-        self.ribbonCenter = ribbonCenter
-        self.ribbonDirection = ribbonDirection
-        self.ribbonHalfWidthFraction = ribbonHalfWidthFraction
-    }
-}
-
-/// One renderer-independent sample of the canonical procedural animation.
-public struct ProceduralSceneSample: Equatable, Sendable {
-    public let glows: [ProceduralGlowSample]
-
-    public init(glows: [ProceduralGlowSample]) {
-        self.glows = glows
-    }
-}
-
 /// Shared layout and timing for the desktop, previews, and native Aerial movie.
 ///
 /// The scene is always composed in a fixed 16:9 canvas and then aspect-filled
@@ -290,122 +235,6 @@ public enum ProceduralSceneGeometry {
             zoom: zoom
         )
     }
-
-    /// Samples the original native-Aerial motion equations in normalized canvas space.
-    public static func sample(phase: Double) -> ProceduralSceneSample {
-        sample(phase: phase, definition: ProceduralScene.aurora.definition)
-    }
-
-    /// Samples an arbitrary custom definition. Frequencies remain integral so
-    /// the frame at `2π` is exactly the frame at zero for every field count and
-    /// motion seed.
-    public static func sample(
-        phase: Double,
-        definition proposedDefinition: ProceduralGradientDefinition
-    ) -> ProceduralSceneSample {
-        sample(phase: phase, repairedDefinition: proposedDefinition.repaired())
-    }
-
-    /// Allocation-free sampling for render loops that already repaired the
-    /// definition at their source boundary. Callers must not pass raw decoded
-    /// state here; use `sample(phase:definition:)` for untrusted values.
-    public static func sample(
-        phase: Double,
-        repairedDefinition definition: ProceduralGradientDefinition
-    ) -> ProceduralSceneSample {
-        let phase = normalizedPhase(phase)
-        let glows = definition.fields.enumerated().map { index, field in
-            let legacyField = index < 3
-            let seedOffset = seededPhase(seed: definition.motionSeed, index: index)
-            let indexPhase =
-                (legacyField
-                    ? Double(index) * 2.094_395_102_39
-                    : Double(index) * 2.399_963_229_728_653)
-                + seedOffset
-            let frequency = Double(legacyField ? index + 1 : index % 4 + 1)
-            let motionAmount = definition.motionAmount
-            let center = NormalizedPoint(
-                x: 0.5 + 0.38 * motionAmount * sin(phase * frequency + indexPhase),
-                y: 0.5 + 0.40 * motionAmount * cos(phase * (frequency + 1) + indexPhase * 0.7)
-            )
-            let pulseFrequency = Double(legacyField ? index + 2 : index % 4 + 2)
-            let pulse =
-                0.5 + 0.5 * motionAmount
-                * sin(phase * pulseFrequency + indexPhase)
-            let sizeIndex = legacyField ? index : index % 3
-            let baseRadius = 0.52 + Double(sizeIndex) * 0.08 + pulse * 0.08
-            let fieldSize = definition.fieldScale * field.spread
-            let radiusFraction = min(max(baseRadius * fieldSize, 0.18), 1.5)
-
-            let ribbonFrequency = Double(legacyField ? index + 1 : index % 4 + 1)
-            let ribbonAngle = phase * ribbonFrequency + indexPhase
-            let ribbonCenter = NormalizedPoint(
-                x: 0.5 + cos(ribbonAngle) * 0.16 * motionAmount,
-                y: 0.5 + sin(ribbonAngle) * 0.16 * motionAmount
-            )
-            let ribbonDirection = interpolatedRibbonDirection(
-                restingAngle: indexPhase + .pi / 2,
-                movingAngle: ribbonAngle + .pi / 2,
-                phase: phase,
-                frequency: ribbonFrequency,
-                motionAmount: motionAmount
-            )
-
-            return ProceduralGlowSample(
-                center: center,
-                radiusFraction: radiusFraction,
-                ribbonCenter: ribbonCenter,
-                ribbonDirection: ribbonDirection,
-                ribbonHalfWidthFraction: min(
-                    max((0.18 + Double(sizeIndex) * 0.025) * fieldSize, 0.06),
-                    0.60
-                )
-            )
-        }
-        return ProceduralSceneSample(glows: glows)
-    }
-
-    private static func normalizedPhase(_ phase: Double) -> Double {
-        guard phase.isFinite else { return 0 }
-        let fullTurn = 2 * Double.pi
-        var wrapped = phase.truncatingRemainder(dividingBy: fullTurn)
-        if wrapped < 0 { wrapped += fullTurn }
-        return wrapped == 0 ? 0 : wrapped
-    }
-
-    private static func seededPhase(seed: UInt64, index: Int) -> Double {
-        guard seed != 0 else { return 0 }
-        var value = seed &+ UInt64(index) &* 0x9E37_79B9_7F4A_7C15
-        value &+= 0x9E37_79B9_7F4A_7C15
-        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
-        value ^= value >> 31
-        let unit = Double(value >> 11) / 9_007_199_254_740_992.0
-        return unit * 2 * Double.pi
-    }
-
-    private static func interpolatedRibbonDirection(
-        restingAngle: Double,
-        movingAngle: Double,
-        phase: Double,
-        frequency: Double,
-        motionAmount: Double
-    ) -> CGVector {
-        if motionAmount <= 0 {
-            return CGVector(dx: cos(restingAngle), dy: sin(restingAngle))
-        }
-        if motionAmount >= 1 {
-            // Preserve the original built-in calculation bit-for-bit.
-            return CGVector(dx: cos(movingAngle), dy: sin(movingAngle))
-        }
-
-        // Unit-vector interpolation becomes singular when two directions are
-        // opposite at 50% motion. A bounded angular oscillation gives reduced
-        // motion a continuous, normalized and still perfectly looping path.
-        let reducedAngle =
-            restingAngle + sin(phase * frequency) * Double.pi * motionAmount
-        return CGVector(dx: cos(reducedAngle), dy: sin(reducedAngle))
-    }
 }
 
 extension ProceduralScene {
@@ -424,7 +253,7 @@ extension ProceduralScene {
             fields = [
                 (ProceduralRGBA(red: 0.36, green: 0.07, blue: 0.92, alpha: 1), 0.86, 1),
                 (ProceduralRGBA(red: 0.02, green: 0.46, blue: 1.00, alpha: 1), 0.72, 1),
-                (ProceduralRGBA(red: 1.00, green: 0.17, blue: 0.32, alpha: 1), 0.56, 1),
+                (ProceduralRGBA(red: 0.96, green: 0.20, blue: 0.62, alpha: 1), 0.70, 1),
             ]
             fieldIDs = Self.auroraFieldIDs
             motionSpeed = 1
@@ -458,78 +287,78 @@ extension ProceduralScene {
         case .obsidian:
             background = ProceduralRGBA(red: 0.008, green: 0.008, blue: 0.008, alpha: 1)
             fields = [
-                (ProceduralRGBA(red: 0.20, green: 0.20, blue: 0.20, alpha: 1), 0.72, 1.40),
-                (ProceduralRGBA(red: 0.10, green: 0.10, blue: 0.10, alpha: 1), 0.80, 1.22),
-                (ProceduralRGBA(red: 0.32, green: 0.32, blue: 0.32, alpha: 1), 0.40, 1.10),
+                (ProceduralRGBA(red: 0.012, green: 0.012, blue: 0.012, alpha: 1), 1.00, 1.10),
+                (ProceduralRGBA(red: 0.300, green: 0.300, blue: 0.300, alpha: 1), 0.80, 0.80),
+                (ProceduralRGBA(red: 0.070, green: 0.070, blue: 0.070, alpha: 1), 1.00, 1.00),
             ]
             fieldIDs = Self.obsidianFieldIDs
             motionSpeed = 0.70
             motionAmount = 0.78
-            fieldScale = 1.30
+            fieldScale = 1.00
             motionSeed = 0x4F42_5349_4449_414E
         case .graphite:
             background = ProceduralRGBA(red: 0.024, green: 0.031, blue: 0.043, alpha: 1)
             fields = [
-                (ProceduralRGBA(red: 0.34, green: 0.38, blue: 0.42, alpha: 1), 0.70, 1.40),
-                (ProceduralRGBA(red: 0.16, green: 0.19, blue: 0.24, alpha: 1), 0.85, 1.22),
-                (ProceduralRGBA(red: 0.08, green: 0.10, blue: 0.13, alpha: 1), 0.95, 1.10),
-                (ProceduralRGBA(red: 0.48, green: 0.50, blue: 0.53, alpha: 1), 0.40, 1.42),
+                (ProceduralRGBA(red: 0.030, green: 0.040, blue: 0.050, alpha: 1), 1.00, 1.10),
+                (ProceduralRGBA(red: 0.360, green: 0.400, blue: 0.450, alpha: 1), 0.85, 0.85),
+                (ProceduralRGBA(red: 0.120, green: 0.140, blue: 0.180, alpha: 1), 1.00, 1.00),
+                (ProceduralRGBA(red: 0.060, green: 0.070, blue: 0.090, alpha: 1), 1.00, 1.00),
             ]
             fieldIDs = Self.graphiteFieldIDs
             motionSpeed = 0.76
             motionAmount = 0.86
-            fieldScale = 1.28
+            fieldScale = 1.00
             motionSeed = 0x4752_4150_4849_5445
         case .noir:
             background = ProceduralRGBA(red: 0, green: 0, blue: 0, alpha: 1)
             fields = [
-                (ProceduralRGBA(red: 0.48, green: 0.48, blue: 0.48, alpha: 1), 0.70, 1.38),
-                (ProceduralRGBA(red: 0.18, green: 0.18, blue: 0.18, alpha: 1), 0.75, 1.22),
-                (ProceduralRGBA(red: 0.08, green: 0.08, blue: 0.08, alpha: 1), 0.90, 1.10),
+                (ProceduralRGBA(red: 0.000, green: 0.000, blue: 0.000, alpha: 1), 1.00, 1.00),
+                (ProceduralRGBA(red: 0.620, green: 0.620, blue: 0.620, alpha: 1), 0.80, 0.95),
+                (ProceduralRGBA(red: 0.020, green: 0.020, blue: 0.020, alpha: 1), 1.00, 1.00),
             ]
             fieldIDs = Self.noirFieldIDs
             motionSpeed = 0.68
             motionAmount = 0.60
-            fieldScale = 1.32
+            fieldScale = 1.00
             motionSeed = 0x4E4F_4952
         case .moonlight:
             background = ProceduralRGBA(red: 0.004, green: 0.016, blue: 0.051, alpha: 1)
             fields = [
-                (ProceduralRGBA(red: 0.24, green: 0.32, blue: 0.46, alpha: 1), 0.72, 1.40),
-                (ProceduralRGBA(red: 0.06, green: 0.16, blue: 0.32, alpha: 1), 0.85, 1.22),
-                (ProceduralRGBA(red: 0.03, green: 0.07, blue: 0.18, alpha: 1), 0.95, 1.10),
-                (ProceduralRGBA(red: 0.38, green: 0.46, blue: 0.58, alpha: 1), 0.40, 1.42),
+                (ProceduralRGBA(red: 0.010, green: 0.020, blue: 0.060, alpha: 1), 1.00, 1.10),
+                (ProceduralRGBA(red: 0.300, green: 0.400, blue: 0.580, alpha: 1), 0.85, 0.80),
+                (ProceduralRGBA(red: 0.050, green: 0.120, blue: 0.260, alpha: 1), 1.00, 1.00),
+                (ProceduralRGBA(red: 0.020, green: 0.040, blue: 0.120, alpha: 1), 1.00, 1.00),
             ]
             fieldIDs = Self.moonlightFieldIDs
             motionSpeed = 0.72
             motionAmount = 0.82
-            fieldScale = 1.30
+            fieldScale = 1.00
             motionSeed = 0x4D4F_4F4E_4C49_5445
         case .ember:
             background = ProceduralRGBA(red: 0.039, green: 0.008, blue: 0.004, alpha: 1)
             fields = [
-                (ProceduralRGBA(red: 0.50, green: 0.10, blue: 0.07, alpha: 1), 0.72, 1.40),
-                (ProceduralRGBA(red: 0.42, green: 0.16, blue: 0.03, alpha: 1), 0.82, 1.22),
-                (ProceduralRGBA(red: 0.20, green: 0.03, blue: 0.02, alpha: 1), 0.95, 1.10),
-                (ProceduralRGBA(red: 0.60, green: 0.32, blue: 0.05, alpha: 1), 0.38, 1.42),
+                (ProceduralRGBA(red: 0.030, green: 0.006, blue: 0.004, alpha: 1), 1.00, 1.10),
+                (ProceduralRGBA(red: 0.620, green: 0.160, blue: 0.040, alpha: 1), 0.85, 0.75),
+                (ProceduralRGBA(red: 0.220, green: 0.040, blue: 0.020, alpha: 1), 1.00, 1.00),
+                (ProceduralRGBA(red: 0.080, green: 0.015, blue: 0.010, alpha: 1), 1.00, 1.00),
             ]
             fieldIDs = Self.emberFieldIDs
             motionSpeed = 0.76
             motionAmount = 0.88
-            fieldScale = 1.28
+            fieldScale = 1.00
             motionSeed = 0x454D_4245_52
         case .blackGlass:
             background = ProceduralRGBA(red: 0.004, green: 0.008, blue: 0.016, alpha: 1)
             fields = [
-                (ProceduralRGBA(red: 0.34, green: 0.38, blue: 0.44, alpha: 1), 0.68, 1.40),
-                (ProceduralRGBA(red: 0.12, green: 0.20, blue: 0.32, alpha: 1), 0.82, 1.22),
-                (ProceduralRGBA(red: 0.05, green: 0.07, blue: 0.10, alpha: 1), 0.95, 1.10),
-                (ProceduralRGBA(red: 0.46, green: 0.50, blue: 0.56, alpha: 1), 0.36, 1.42),
+                (ProceduralRGBA(red: 0.004, green: 0.008, blue: 0.016, alpha: 1), 1.00, 1.10),
+                (ProceduralRGBA(red: 0.220, green: 0.300, blue: 0.420, alpha: 1), 0.80, 0.70),
+                (ProceduralRGBA(red: 0.030, green: 0.060, blue: 0.100, alpha: 1), 1.00, 1.00),
+                (ProceduralRGBA(red: 0.100, green: 0.140, blue: 0.200, alpha: 1), 0.90, 0.90),
             ]
             fieldIDs = Self.blackGlassFieldIDs
             motionSpeed = 0.68
             motionAmount = 0.48
-            fieldScale = 1.32
+            fieldScale = 1.00
             motionSeed = 0x424C_4B47_4C41_5353
         }
 
@@ -549,10 +378,6 @@ extension ProceduralScene {
             fieldScale: fieldScale,
             motionSeed: motionSeed
         )
-    }
-
-    public var palette: ProceduralScenePalette {
-        definition.palette
     }
 
     private static let auroraFieldIDs = fixedFieldIDs(namespace: 0xA0, count: 3)

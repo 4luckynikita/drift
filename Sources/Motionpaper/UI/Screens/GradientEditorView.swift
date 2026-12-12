@@ -187,7 +187,7 @@ struct GradientEditorView: View {
                         .accessibilityLabel("Gradient name")
                 }
 
-                editorSection(title: "Canvas", subtitle: "The base color beneath every moving field.") {
+                editorSection(title: "Canvas", subtitle: "Used by single-color gradients, which fade into it.") {
                     RGBColorEditor(
                         title: "Background",
                         color: $draft.background,
@@ -228,7 +228,7 @@ struct GradientEditorView: View {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Color Fields").font(.headline)
-                            Text("Each field is a moving light with its own strength and spread.")
+                            Text("Colors share the canvas and blend where they meet. Strength sets a color’s share; spread sets how softly it blends.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

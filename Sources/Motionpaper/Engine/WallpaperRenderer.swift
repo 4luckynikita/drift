@@ -39,9 +39,6 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
     private let ambientLayer = CALayer()
     private let pausedSnapshotView = PausedSnapshotView()
-    private var glowLayers: [CAGradientLayer] = []
-    private let shadeLayer = CAGradientLayer()
-    private var ambientIsPaused = false
     private var proceduralElapsedAtAnchor = 0.0
     private var proceduralAnchorHostTime = WallpaperRenderView.proceduralEpoch
     private var proceduralPlaybackRate = 1.0
@@ -149,8 +146,6 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         ambientLayer.frame = bounds
-        glowLayers.forEach { $0.frame = ambientLayer.bounds }
-        shadeLayer.frame = ambientLayer.bounds
         CATransaction.commit()
         pausedSnapshotView.frame = bounds
         updateDrawableSize()
@@ -197,7 +192,7 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
                         workspace: proceduralWorkspace
                     )
                 else { return }
-                image = proceduralImage
+                image = Self.dithered(proceduralImage)
 
             case .video(let source):
                 guard let buffer = source.currentPixelBuffer() else { return }
@@ -224,10 +219,39 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
                     self.ambientLayer.isHidden = true
-                    self.setAmbientAnimation(active: false)
                 }
             }
         }
+    }
+
+    /// ±½ code value of noise in display (sRGB) space. Smooth gradients,
+    /// especially dark ones, otherwise show visible banding in an 8-bit
+    /// drawable. The pattern is fixed in screen space, so it does not shimmer.
+    private static let ditherNoise: CIImage? = {
+        guard let random = CIFilter(name: "CIRandomGenerator")?.outputImage else { return nil }
+        let step: CGFloat = 1.0 / 255.0
+        return random.applyingFilter(
+            "CIColorMatrix",
+            parameters: [
+                "inputRVector": CIVector(x: step, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: step, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: step, w: 0),
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputBiasVector": CIVector(x: -step / 2, y: -step / 2, z: -step / 2, w: 0),
+            ]
+        )
+    }()
+
+    private static func dithered(_ image: CIImage) -> CIImage {
+        guard let noise = ditherNoise,
+            let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
+            let encoded = image.matchedFromWorkingSpace(to: sRGB),
+            let result =
+                encoded
+                .applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: noise])
+                .matchedToWorkingSpace(from: sRGB)
+        else { return image }
+        return result.cropped(to: image.extent)
     }
 
     func setAnimation(
@@ -243,7 +267,6 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         switch renderSource {
         case .procedural:
             isPaused = !shouldAnimate
-            setAmbientAnimation(active: false)
             if shouldAnimate {
                 hidePausedSnapshot()
             } else {
@@ -251,7 +274,6 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
             }
         case .video:
             isPaused = !shouldAnimate
-            setAmbientAnimation(active: shouldAnimate)
             hidePausedSnapshot()
             if !shouldAnimate { requestOneFrame() }
         }
@@ -410,18 +432,12 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         ambientLayer.backgroundColor = CGColor(red: 0.008, green: 0.010, blue: 0.052, alpha: 1)
         ambientLayer.masksToBounds = true
         ambientLayer.isOpaque = true
+        ambientLayer.contentsGravity = .resizeAspectFill
         layer?.addSublayer(ambientLayer)
-        shadeLayer.colors = [NSColor.clear.cgColor, NSColor.black.withAlphaComponent(0.42).cgColor]
-        shadeLayer.locations = [0.34, 1]
-        shadeLayer.startPoint = CGPoint(x: 0.5, y: 0)
-        shadeLayer.endPoint = CGPoint(x: 0.5, y: 1)
-        ambientLayer.addSublayer(shadeLayer)
         // The view may already be inside AppKit's first layout pass when a
-        // wallpaper window is attached. Size the new layers directly instead
-        // of recursively asking AppKit to lay out the subtree again.
+        // wallpaper window is attached. Size the layer directly instead of
+        // recursively asking AppKit to lay out the subtree again.
         ambientLayer.frame = bounds
-        glowLayers.forEach { $0.frame = ambientLayer.bounds }
-        shadeLayer.frame = ambientLayer.bounds
     }
 
     private func buildPausedSnapshotView() {
@@ -455,104 +471,29 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         hasPausedSnapshot = false
     }
 
+    /// Covers startup and video-loading gaps with a still frame of the scene,
+    /// drawn once at grid resolution and stretched by Core Animation.
     private func configureAmbient(definition proposedDefinition: ProceduralGradientDefinition) {
         let definition = proposedDefinition.repaired()
-        reconcileAmbientGlowLayers(count: definition.fields.count)
-        let sample = ProceduralSceneGeometry.sample(phase: 0, definition: definition)
+        let canvas = CGRect(
+            x: 0,
+            y: 0,
+            width: ProceduralColorField.gridWidth,
+            height: ProceduralColorField.gridHeight
+        )
+        let still =
+            (try? ProceduralSceneImageRenderer.frame(
+                definition: definition,
+                phase: 0,
+                bounds: canvas
+            )).flatMap {
+                coreImageContext.createCGImage($0, from: canvas, format: .RGBA8, colorSpace: colorSpace)
+            }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         ambientLayer.backgroundColor = definition.background.cgColor
-        for (index, glow) in glowLayers.enumerated() {
-            guard index < definition.fields.count, index < sample.glows.count else { continue }
-            let color = definition.fields[index].effectiveColor.cgColor
-            let geometry = sample.glows[index]
-            glow.colors = [
-                color,
-                color.copy(alpha: 0.36) ?? color,
-                color.copy(alpha: 0) ?? NSColor.clear.cgColor,
-            ]
-            glow.startPoint = geometry.center.cgPoint
-            glow.endPoint = Self.ambientEndPoint(for: geometry)
-        }
+        ambientLayer.contents = still
         CATransaction.commit()
-        installAmbientAnimations(definition: definition)
-    }
-
-    private func reconcileAmbientGlowLayers(count: Int) {
-        let safeCount = min(
-            max(count, ProceduralGradientDefinition.fieldCountRange.lowerBound),
-            ProceduralGradientDefinition.fieldCountRange.upperBound
-        )
-        while glowLayers.count > safeCount {
-            glowLayers.removeLast().removeFromSuperlayer()
-        }
-        while glowLayers.count < safeCount {
-            let glow = CAGradientLayer()
-            glow.type = .radial
-            glow.locations = [0, 0.42, 1]
-            glow.opacity = 0.92
-            glow.frame = ambientLayer.bounds
-            ambientLayer.insertSublayer(glow, below: shadeLayer)
-            glowLayers.append(glow)
-        }
-    }
-
-    private func installAmbientAnimations(definition: ProceduralGradientDefinition) {
-        let phases = [0.0, 2 * Double.pi / 3, 4 * Double.pi / 3, 0.0]
-        let samples = phases.map {
-            ProceduralSceneGeometry.sample(phase: $0, definition: definition)
-        }
-        for (index, glow) in glowLayers.enumerated() {
-            guard samples.allSatisfy({ index < $0.glows.count }) else { continue }
-            let geometries = samples.map { $0.glows[index] }
-            let keyTimes: [NSNumber] = [0, 0.34, 0.68, 1]
-            let timingFunctions = Array(
-                repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: geometries.count - 1)
-
-            let startAnimation = CAKeyframeAnimation(keyPath: "startPoint")
-            startAnimation.values = geometries.map { NSValue(point: $0.center.cgPoint) }
-            startAnimation.keyTimes = keyTimes
-            startAnimation.timingFunctions = timingFunctions
-
-            let endAnimation = CAKeyframeAnimation(keyPath: "endPoint")
-            endAnimation.values = geometries.map {
-                NSValue(point: Self.ambientEndPoint(for: $0))
-            }
-            endAnimation.keyTimes = keyTimes
-            endAnimation.timingFunctions = timingFunctions
-
-            let group = CAAnimationGroup()
-            group.animations = [startAnimation, endAnimation]
-            group.duration = ProceduralSceneGeometry.loopDuration(for: definition)
-            group.repeatCount = .infinity
-            group.isRemovedOnCompletion = false
-            glow.add(group, forKey: "motionpaper.position")
-        }
-    }
-
-    private func setAmbientAnimation(active: Bool) {
-        guard active == ambientIsPaused else { return }
-        if active {
-            let pausedTime = ambientLayer.timeOffset
-            ambientLayer.speed = 1
-            ambientLayer.timeOffset = 0
-            ambientLayer.beginTime = 0
-            ambientLayer.beginTime = ambientLayer.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
-            ambientIsPaused = false
-        } else {
-            let pausedTime = ambientLayer.convertTime(CACurrentMediaTime(), from: nil)
-            ambientLayer.speed = 0
-            ambientLayer.timeOffset = pausedTime
-            ambientIsPaused = true
-        }
-    }
-
-    private static func ambientEndPoint(for geometry: ProceduralGlowSample) -> CGPoint {
-        let radius = min(max(geometry.radiusFraction * 0.82, 0.28), 1.1)
-        return CGPoint(
-            x: geometry.center.x + radius,
-            y: geometry.center.y + radius
-        )
     }
 }
 
@@ -593,10 +534,6 @@ private final class PausedSnapshotView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-private extension NormalizedPoint {
-    var cgPoint: CGPoint { CGPoint(x: x, y: y) }
 }
 
 private extension ProceduralRGBA {

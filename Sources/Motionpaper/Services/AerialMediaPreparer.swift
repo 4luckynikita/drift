@@ -111,7 +111,7 @@ enum AerialMediaPreparationError: LocalizedError {
 enum AerialMediaPreparer {
     private static let proceduralGate = ProceduralAerialPreparationGate()
     private static let proceduralCache = ProceduralAerialDerivativeCache()
-    private static let proceduralRendererRevision = 2
+    private static let proceduralRendererRevision = 3
 
     static func prepare(
         item: WallpaperItem,
