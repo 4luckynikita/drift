@@ -122,7 +122,9 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         super.init(frame: frame, device: device)
         delegate = self
         framebufferOnly = false
-        colorPixelFormat = .bgra8Unorm_srgb
+        // Core Image already encodes into `colorspace`; an `_srgb` drawable would
+        // encode a second time and wash out every midtone.
+        colorPixelFormat = .bgra8Unorm
         colorspace = colorSpace
         autoResizeDrawable = false
         enableSetNeedsDisplay = false
