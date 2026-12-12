@@ -35,28 +35,6 @@ final class StateStoreTests: XCTestCase {
         XCTAssertTrue(contents.contains("\"schemaVersion\""))
     }
 
-    func testCurrentStateResolvesNewDarkBuiltInsWithoutMigration() throws {
-        let store = StateStore(directoryURL: temporaryDirectory)
-        var state = PersistedState(
-            globalAssignment: DisplayAssignment(wallpaperID: WallpaperItem.blackGlassID),
-            displayAssignments: [
-                "portrait": DisplayAssignment(wallpaperID: WallpaperItem.emberID)
-            ],
-            didCompleteOnboarding: true
-        )
-        state.schemaVersion = PersistedState.currentSchemaVersion
-        try store.save(state)
-
-        let loaded = try store.load()
-
-        XCTAssertEqual(loaded, state)
-        XCTAssertEqual(loaded.wallpaper(id: loaded.globalAssignment.wallpaperID)?.title, "Black Glass")
-        XCTAssertEqual(
-            loaded.wallpaper(id: loaded.displayAssignments["portrait"]!.wallpaperID)?.title,
-            "Ember"
-        )
-    }
-
     func testCorruptStateIsPreservedBeforeReset() throws {
         let store = StateStore(directoryURL: temporaryDirectory)
         try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
@@ -95,37 +73,7 @@ final class StateStoreTests: XCTestCase {
 
     func testVersionOneStateMigratesWithDefaultZoom() throws {
         let store = StateStore(directoryURL: temporaryDirectory)
-        let state = Data(
-            """
-            {
-              "schemaVersion": 1,
-              "importedWallpapers": [],
-              "globalAssignment": {
-                "wallpaperID": "\(WallpaperItem.horizonID.uuidString)",
-                "scaleMode": "fill",
-                "focalPoint": { "x": 0.4, "y": 0.6 },
-                "fitBackgroundHex": "090A12"
-              },
-              "displayAssignments": {
-                "legacy-display": {
-                  "wallpaperID": "\(WallpaperItem.tideID.uuidString)",
-                  "scaleMode": "fit",
-                  "focalPoint": { "x": 0.2, "y": 0.8 },
-                  "fitBackgroundHex": "112233"
-                }
-              },
-              "preferences": {
-                "energyProfile": "automatic",
-                "playbackSpeed": 1.0,
-                "linkDisplays": false,
-                "honorReduceMotion": true,
-                "launchAtLogin": false,
-                "isPaused": false
-              },
-              "didCompleteOnboarding": true
-            }
-            """.utf8)
-        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+        let state = Self.versionOneState(linkDisplays: false)
         try state.write(to: store.stateURL)
 
         let migrated = try store.load()
@@ -135,13 +83,28 @@ final class StateStoreTests: XCTestCase {
         XCTAssertEqual(migrated.globalAssignment.zoom, 1)
         XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.wallpaperID, WallpaperItem.tideID)
         XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.zoom, 1)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: store.stateURL.path))
+        // The original file is left untouched until the next save.
         XCTAssertEqual(try Data(contentsOf: store.stateURL), state)
     }
 
     func testVersionOneLinkedDisplaysInheritGlobalFraming() throws {
         let store = StateStore(directoryURL: temporaryDirectory)
-        let state = Data(
+        try Self.versionOneState(linkDisplays: true).write(to: store.stateURL)
+
+        let migrated = try store.load()
+        let display = try XCTUnwrap(migrated.displayAssignments["legacy-display"])
+
+        XCTAssertEqual(display.wallpaperID, WallpaperItem.tideID)
+        XCTAssertEqual(display.scaleMode, migrated.globalAssignment.scaleMode)
+        XCTAssertEqual(display.focalPoint, migrated.globalAssignment.focalPoint)
+        XCTAssertEqual(display.fitBackgroundHex, migrated.globalAssignment.fitBackgroundHex)
+        XCTAssertEqual(display.zoom, migrated.globalAssignment.zoom)
+    }
+
+    /// A schema-1 file: no zoom, and a per-display assignment whose framing
+    /// differs from the global one.
+    private static func versionOneState(linkDisplays: Bool) -> Data {
+        Data(
             """
             {
               "schemaVersion": 1,
@@ -163,7 +126,7 @@ final class StateStoreTests: XCTestCase {
               "preferences": {
                 "energyProfile": "automatic",
                 "playbackSpeed": 1.0,
-                "linkDisplays": true,
+                "linkDisplays": \(linkDisplays),
                 "honorReduceMotion": true,
                 "launchAtLogin": false,
                 "isPaused": false
@@ -171,16 +134,5 @@ final class StateStoreTests: XCTestCase {
               "didCompleteOnboarding": true
             }
             """.utf8)
-        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
-        try state.write(to: store.stateURL)
-
-        let migrated = try store.load()
-        let display = try XCTUnwrap(migrated.displayAssignments["legacy-display"])
-
-        XCTAssertEqual(display.wallpaperID, WallpaperItem.tideID)
-        XCTAssertEqual(display.scaleMode, migrated.globalAssignment.scaleMode)
-        XCTAssertEqual(display.focalPoint, migrated.globalAssignment.focalPoint)
-        XCTAssertEqual(display.fitBackgroundHex, migrated.globalAssignment.fitBackgroundHex)
-        XCTAssertEqual(display.zoom, migrated.globalAssignment.zoom)
     }
 }

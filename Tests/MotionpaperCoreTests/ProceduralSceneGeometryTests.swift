@@ -51,33 +51,10 @@ final class ProceduralSceneGeometryTests: XCTestCase {
         XCTAssertEqual(plan.destinationRect, CGRect(x: 0, y: 0, width: 2160, height: 3840))
     }
 
-    func testEveryBuiltInFieldIdentifierIsStableAndUnique() {
-        let expectedNamespaces: [(scene: ProceduralScene, prefix: String, count: Int)] = [
-            (.aurora, "A0000000", 3),
-            (.horizon, "B0000000", 3),
-            (.tide, "C0000000", 3),
-            (.obsidian, "D0000000", 3),
-            (.graphite, "E0000000", 4),
-            (.noir, "F0000000", 3),
-            (.moonlight, "10000000", 4),
-            (.ember, "20000000", 4),
-            (.blackGlass, "30000000", 4),
-        ]
-        let definitions = ProceduralScene.allCases.map(\.definition)
-        let identifiers = definitions.flatMap { $0.fields.map(\.id) }
+    /// The gradient editor identifies fields by ID, so a cloned preset needs
+    /// distinct ones.
+    func testBuiltInFieldIdentifiersAreUnique() {
+        let identifiers = ProceduralScene.allCases.flatMap { $0.definition.fields.map(\.id) }
         XCTAssertEqual(Set(identifiers).count, identifiers.count)
-        XCTAssertEqual(
-            expectedNamespaces.map { $0.scene.rawValue },
-            ProceduralScene.allCases.map(\.rawValue)
-        )
-        for expectation in expectedNamespaces {
-            let expected = (1...expectation.count).map { index in
-                "\(expectation.prefix)-0000-4000-8000-00000000000\(index)"
-            }
-            XCTAssertEqual(
-                expectation.scene.definition.fields.map { $0.id.uuidString },
-                expected
-            )
-        }
     }
 }

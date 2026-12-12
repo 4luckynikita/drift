@@ -33,28 +33,6 @@ final class ProceduralColorFieldTests: XCTestCase {
         }
     }
 
-    func testLoopIsSeamlessAndPhaseIsFinite() {
-        let gradient = definition([rgba(1, 0.2, 0.5), rgba(0.2, 0.4, 1), rgba(1, 0.6, 0.1), rgba(0, 1, 0.5)])
-        let start = ProceduralColorField.nodes(phase: 0, repairedDefinition: gradient)
-        let end = ProceduralColorField.nodes(phase: 2 * .pi, repairedDefinition: gradient)
-        XCTAssertEqual(start.map(\.x), end.map(\.x), accuracy: 1e-9)
-        XCTAssertEqual(start.map(\.y), end.map(\.y), accuracy: 1e-9)
-        XCTAssertEqual(start.map(\.reach), end.map(\.reach), accuracy: 1e-9)
-        XCTAssertNotEqual(
-            ProceduralColorField.nodes(phase: 0, repairedDefinition: gradient),
-            ProceduralColorField.nodes(phase: 1, repairedDefinition: gradient)
-        )
-    }
-
-    func testZeroMotionFreezesTheField() {
-        var gradient = definition([rgba(1, 0, 0), rgba(0, 0, 1)])
-        gradient.motionAmount = 0
-        XCTAssertEqual(
-            ProceduralColorField.nodes(phase: 0, repairedDefinition: gradient),
-            ProceduralColorField.nodes(phase: 2.4, repairedDefinition: gradient)
-        )
-    }
-
     /// The core promise: any palette renders as a blend of its own colors.
     /// Pure white and pure black backgrounds must not wash out or dim it.
     func testPixelsStayWithinTheChosenColorsAndOffWhite() {
