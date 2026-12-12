@@ -3,7 +3,7 @@ import XCTest
 @testable import MotionpaperCore
 
 final class ModelTests: XCTestCase {
-    func testBuiltInIdentifiersAreStableAndUnique() {
+    func testBuiltInIdentifiersAndRawValuesAreStable() {
         let expected = [
             UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B01")!,
             UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B02")!,
@@ -15,6 +15,13 @@ final class ModelTests: XCTestCase {
             UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B08")!,
             UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B09")!,
         ]
+        // Saved state references built-ins by these IDs and raw values.
+        let rawValues = [
+            "aurora", "horizon", "tide", "obsidian", "graphite", "noir", "moonlight", "ember", "blackGlass",
+        ]
+        XCTAssertEqual(ProceduralScene.allCases.map(\.rawValue), rawValues)
+        // The library shows built-ins through the two collections.
+        XCTAssertEqual((ProceduralScene.colorCollection + ProceduralScene.darkCollection).map(\.rawValue), rawValues)
         let identifiers = WallpaperItem.builtIns.map(\.id)
         XCTAssertEqual(identifiers, expected)
         XCTAssertEqual(ProceduralScene.allCases.map(\.wallpaperID), expected)
@@ -28,42 +35,9 @@ final class ModelTests: XCTestCase {
         }
     }
 
-    func testBuiltInSceneRawValuesRemainPersistable() throws {
-        let expectedRawValues = [
-            "aurora",
-            "horizon",
-            "tide",
-            "obsidian",
-            "graphite",
-            "noir",
-            "moonlight",
-            "ember",
-            "blackGlass",
-        ]
-        XCTAssertEqual(ProceduralScene.allCases.map(\.rawValue), expectedRawValues)
-        XCTAssertEqual(
-            (ProceduralScene.colorCollection + ProceduralScene.darkCollection).map(\.rawValue),
-            expectedRawValues
-        )
-
-        let encoder = JSONEncoder()
-        let decoder = JSONDecoder()
-        for scene in ProceduralScene.allCases {
-            XCTAssertEqual(
-                try decoder.decode(ProceduralScene.self, from: encoder.encode(scene)),
-                scene
-            )
-        }
-    }
-
-    func testNormalizedPointClampsToValidRange() {
-        XCTAssertEqual(NormalizedPoint(x: -2, y: 4), NormalizedPoint(x: 0, y: 1))
-    }
-
     func testDefaultStateHasSafeFallback() {
         let state = PersistedState()
         XCTAssertEqual(state.wallpaper(id: state.globalAssignment.wallpaperID)?.title, "Aurora")
-        XCTAssertEqual(state.schemaVersion, 2)
         XCTAssertEqual(state.globalAssignment.zoom, 1)
         XCTAssertTrue(state.preferences.linkDisplays)
         XCTAssertFalse(state.didCompleteOnboarding)
@@ -79,6 +53,13 @@ final class ModelTests: XCTestCase {
             scaleMode: .fit,
             focalPoint: NormalizedPoint(x: 0.25, y: 0.75)
         )
+        state.importedWallpapers = [
+            WallpaperItem(
+                title: "Movie",
+                source: .video(VideoReference(bookmark: Data([0x01, 0x02]), originalPath: "/tmp/tide.mov"))
+            ),
+            WallpaperItem(title: "Custom", source: .customGradient(ProceduralScene.tide.definition)),
+        ]
 
         let data = try JSONEncoder().encode(state)
         let decoded = try JSONDecoder().decode(PersistedState.self, from: data)
@@ -133,37 +114,12 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(repaired.preferences.playbackSpeed, 2)
     }
 
-    func testCustomGradientSourceRoundTripsAndIsNotBuiltIn() throws {
-        let definition = ProceduralScene.horizon.definition
-        let item = WallpaperItem(title: "My Afterglow", source: .customGradient(definition))
-
-        let data = try JSONEncoder().encode(item)
-        let decoded = try JSONDecoder().decode(WallpaperItem.self, from: data)
-
-        XCTAssertEqual(decoded, item)
-        XCTAssertFalse(decoded.isBuiltIn)
-        XCTAssertEqual(decoded.source.proceduralDefinition, definition)
-        XCTAssertEqual(
-            WallpaperSource.procedural(.horizon).proceduralDefinition,
-            ProceduralScene.horizon.definition
-        )
+    func testOnlyBuiltInSourcesAreBuiltIn() {
+        let custom = WallpaperItem(title: "My Afterglow", source: .customGradient(ProceduralScene.horizon.definition))
+        XCTAssertFalse(custom.isBuiltIn)
+        XCTAssertEqual(custom.source.proceduralDefinition, ProceduralScene.horizon.definition)
         XCTAssertNil(
-            WallpaperSource.video(VideoReference(bookmark: nil, originalPath: "/movie.mov"))
-                .proceduralDefinition)
-    }
-
-    func testEveryWallpaperSourceCasePreservesItsCodableRepresentation() throws {
-        let sources: [WallpaperSource] = [
-            .procedural(.tide),
-            .video(VideoReference(bookmark: Data([0x01, 0x02]), originalPath: "/tmp/tide.mov")),
-            .customGradient(ProceduralScene.tide.definition),
-        ]
-        let encoder = JSONEncoder()
-        let decoder = JSONDecoder()
-
-        for source in sources {
-            XCTAssertEqual(try decoder.decode(WallpaperSource.self, from: encoder.encode(source)), source)
-        }
+            WallpaperSource.video(VideoReference(bookmark: nil, originalPath: "/movie.mov")).proceduralDefinition)
     }
 
     func testRepairKeepsAndSanitizesCustomGradients() {

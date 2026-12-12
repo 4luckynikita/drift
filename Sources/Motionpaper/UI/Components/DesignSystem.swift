@@ -5,7 +5,6 @@ import SwiftUI
 
 enum MotionpaperStyle {
     static let accent = Color(red: 0.53, green: 0.35, blue: 1.0)
-    static let coral = Color(red: 1.0, green: 0.38, blue: 0.45)
     static let panel = Color.white.opacity(0.065)
     static let border = Color.white.opacity(0.11)
 }
