@@ -25,12 +25,18 @@ final class StateStoreTests: XCTestCase {
 
     func testSaveIsReadableAndRoundTrips() throws {
         let store = StateStore(directoryURL: temporaryDirectory)
-        var state = PersistedState()
-        state.didCompleteOnboarding = true
+        var state = PersistedState(
+            globalAssignment: DisplayAssignment(wallpaperID: WallpaperItem.blackGlassID),
+            displayAssignments: ["portrait": DisplayAssignment(wallpaperID: WallpaperItem.emberID)],
+            didCompleteOnboarding: true
+        )
         state.preferences.isPaused = true
         try store.save(state)
 
-        XCTAssertEqual(try store.load(), state)
+        let loaded = try store.load()
+        XCTAssertEqual(loaded, state)
+        XCTAssertEqual(loaded.wallpaper(id: loaded.globalAssignment.wallpaperID)?.title, "Black Glass")
+        XCTAssertEqual(loaded.wallpaper(id: loaded.displayAssignments["portrait"]!.wallpaperID)?.title, "Ember")
         let contents = try String(contentsOf: store.stateURL)
         XCTAssertTrue(contents.contains("\"schemaVersion\""))
     }
@@ -83,6 +89,10 @@ final class StateStoreTests: XCTestCase {
         XCTAssertEqual(migrated.globalAssignment.zoom, 1)
         XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.wallpaperID, WallpaperItem.tideID)
         XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.zoom, 1)
+        // Unlinked displays keep their own framing.
+        XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.scaleMode, .fill)
+        XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.focalPoint, NormalizedPoint(x: 0.1, y: 0.9))
+        XCTAssertEqual(migrated.displayAssignments["legacy-display"]?.fitBackgroundHex, "112233")
         // The original file is left untouched until the next save.
         XCTAssertEqual(try Data(contentsOf: store.stateURL), state)
     }

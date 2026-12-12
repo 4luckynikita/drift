@@ -141,6 +141,7 @@ final class ProceduralColorFieldTests: XCTestCase {
                 let end = ProceduralColorField.nodes(phase: 2 * .pi, repairedDefinition: gradient)
                 XCTAssertEqual(start.map(\.x), end.map(\.x), accuracy: 1e-9)
                 XCTAssertEqual(start.map(\.y), end.map(\.y), accuracy: 1e-9)
+                XCTAssertEqual(start.map(\.reach), end.map(\.reach), accuracy: 1e-9)
                 gradient.motionAmount = 0
                 XCTAssertEqual(
                     ProceduralColorField.nodes(phase: 0, repairedDefinition: gradient),

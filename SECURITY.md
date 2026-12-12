@@ -4,4 +4,4 @@ Please report vulnerabilities privately through [GitHub's advisory form](https:/
 
 This is a personal project, so responses are best effort. Only the latest release is supported.
 
-Motionpaper plays local media without uploading it and needs no special permissions. It never requests administrator access, disables SIP, or touches authentication components. The optional Lock Screen integrations only write to the current user's Library and can be removed from the app.
+Motionpaper plays local media without uploading it, and wallpaper playback needs no special permissions. It never requests administrator access, disables SIP, or touches authentication components. The optional Lock Screen integrations are per-user: they install files under the current user's Library, prepare media in the user's temporary folder, and can be removed from the app.

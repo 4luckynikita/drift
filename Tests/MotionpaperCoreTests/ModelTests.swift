@@ -16,10 +16,12 @@ final class ModelTests: XCTestCase {
             UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B09")!,
         ]
         // Saved state references built-ins by these IDs and raw values.
-        XCTAssertEqual(
-            ProceduralScene.allCases.map(\.rawValue),
-            ["aurora", "horizon", "tide", "obsidian", "graphite", "noir", "moonlight", "ember", "blackGlass"]
-        )
+        let rawValues = [
+            "aurora", "horizon", "tide", "obsidian", "graphite", "noir", "moonlight", "ember", "blackGlass",
+        ]
+        XCTAssertEqual(ProceduralScene.allCases.map(\.rawValue), rawValues)
+        // The library shows built-ins through the two collections.
+        XCTAssertEqual((ProceduralScene.colorCollection + ProceduralScene.darkCollection).map(\.rawValue), rawValues)
         let identifiers = WallpaperItem.builtIns.map(\.id)
         XCTAssertEqual(identifiers, expected)
         XCTAssertEqual(ProceduralScene.allCases.map(\.wallpaperID), expected)
