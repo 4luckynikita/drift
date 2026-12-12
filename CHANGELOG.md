@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- A simpler app: four sections (Library, Displays, Lock Screen, Settings) instead of six, with Playback, General and About merged into Settings and the standard About panel in the app menu. Lock Screen is two short cards with the technical details behind a disclosure. The gradient editor talks about colors instead of fields, drops the R/G/B number boxes, and new gradients start with two colors on Orbit.
+- The app logo appears in the sidebar and Settings, and the menu bar icon matches the size of other status items.
+- README screenshots are rendered at 2x.
 - Gradients now mix the chosen colors in OKLab instead of screen-blending glows over a background. Any palette stays vivid, complementary colors no longer meet through gray, the background no longer shows through as dark patches, and the vignette is gone. Saved gradients keep their settings, though they render differently; built-in presets were retuned.
 - Menu-bar Quick Switch now keeps the active wallpaper first, includes up to two available personal items, and always retains a built-in fallback as the bundled catalog grows.
 

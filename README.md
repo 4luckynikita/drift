@@ -76,19 +76,19 @@ Display assignments survive rearrangement and reconnection. Linking displays syn
 
 ### Custom gradients
 
-Choose **New Gradient** in the Library to start from a blank canvas or any built-in scene. The Color collection includes Aurora, Afterglow, and Moon Tide; the Dark collection adds Obsidian, Graphite, Noir, Moonlight, Ember, and Black Glass. Built-ins are immutable templates: **Customize Preset** creates a separate library item that can be edited, duplicated, renamed, or removed without changing the original.
+Choose **New Gradient** in the Library to start from a blank canvas or any built-in scene. The Color collection includes Aurora, Afterglow, and Moon Tide; the Dark collection adds Obsidian, Graphite, Noir, Moonlight, Ember, and Black Glass. Built-ins are immutable templates: **Customize** creates a separate library item that can be edited, duplicated, renamed, or removed without changing the original.
 
 <p align="center">
   <img src="docs/images/motionpaper-dark-collection.png" width="960" alt="Motionpaper Dark collection showing six low-light generative wallpaper presets">
 </p>
 
 <p align="center">
-  <img src="docs/images/motionpaper-gradient-studio.png" width="960" alt="Motionpaper Gradient Studio editing a four-field custom wallpaper with an exact live preview">
+  <img src="docs/images/motionpaper-gradient-studio.png" width="960" alt="Motionpaper gradient editor with a live preview, movement styles, and color controls">
 </p>
 
-Each custom gradient stores its background, one to eight moving color fields, field strength and spread, overall field scale, movement style, motion amount, motion speed, and deterministic motion seed directly in Motionpaper's local settings. Six fields is the recommended practical maximum for battery-friendly multi-display use; fields seven and eight are available for more complex compositions. The editor keeps changes in a private draft until **Save** or **Save & Apply**, so moving a slider cannot repeatedly rebuild an active Lock Screen copy.
+A gradient is one to eight colors, each with a strength and softness, plus a background, a movement style, speed, movement, and color size. **Shuffle Paths** gives the same colors new motion. Six colors is the practical maximum for battery-friendly multi-display use; seven and eight are available but cost more power. The editor keeps changes in a private draft until **Save** or **Save & Apply**, so moving a slider cannot repeatedly rebuild an active Lock Screen copy.
 
-The saved gradient speed is part of the wallpaper and therefore carries into generated screen-saver and native Lock Screen media. The separate Playback speed setting is a desktop-wide multiplier for temporarily speeding up or slowing down all live wallpaper playback.
+The saved gradient speed is part of the wallpaper and therefore carries into generated screen-saver and native Lock Screen media. The Speed setting in **Settings** is a desktop-wide multiplier for temporarily speeding up or slowing down all live wallpaper playback.
 
 ### Playback and power
 
@@ -106,7 +106,7 @@ Motionpaper has two distinct, optional integrations. Neither changes passwords o
 
 Motionpaper includes a public `ScreenSaver.framework` companion at `Motionpaper.app/Contents/PlugIns/Motionpaper.saver`. Installing it from Motionpaper copies the plug-in to `~/Library/Screen Savers` for the current user; you then select it manually in **System Settings → Wallpaper → Screen Saver**.
 
-The companion remains **EXPERIMENTAL**. Its preview and Motionpaper's **Start Selected Screen Saver** action have been verified on the target macOS 26.5.1 Mac. Direct Control–Command–Q and power/Touch ID locking on that machine bypass the legacy saver and show the current system wallpaper instead. The explicit action launches Apple's system ScreenSaverEngine after confirming the companion is installed; macOS then locks according to the user's **Require password after screen saver begins** setting. The legacy companion's lid-wake behavior remains unverified. Motionpaper cannot animate FileVault unlock, cold boot, or a logged-out login screen.
+The companion remains **EXPERIMENTAL**. Its preview and Motionpaper's **Start Screen Saver** action have been verified on the target macOS 26.5.1 Mac. Direct Control–Command–Q and power/Touch ID locking on that machine bypass the legacy saver and show the current system wallpaper instead. The explicit action launches Apple's system ScreenSaverEngine after confirming the companion is installed; macOS then locks according to the user's **Require password after screen saver begins** setting. The legacy companion's lid-wake behavior remains unverified. Motionpaper cannot animate FileVault unlock, cold boot, or a logged-out login screen.
 
 macOS 26 also has acknowledged legacy screen-saver host bugs involving secondary displays, duplicate previews, lifecycle callbacks, and cached black screens. Multi-display Lock Screen behavior is therefore **OS-dependent and untested**, even though desktop multi-display playback is supported. The ad-hoc-signed companion may require its own approval in Privacy & Security. See the troubleshooting and recovery steps in the companion document before enabling it.
 

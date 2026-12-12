@@ -7,10 +7,7 @@ struct DisplaysView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                SectionHeader(
-                    title: "Displays",
-                    subtitle: "Link wallpaper selection while keeping framing independent on every screen."
-                )
+                SectionHeader(title: "Displays")
 
                 GlassPanel {
                     VStack(alignment: .leading, spacing: 14) {
@@ -25,10 +22,8 @@ struct DisplaysView: View {
                         ) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Same wallpaper on every display").font(.headline)
-                                Text(
-                                    "Playback and selection stay synchronized; crop, focus, and zoom remain per display."
-                                )
-                                .font(.caption).foregroundStyle(.secondary)
+                                Text("You can still frame each display on its own.")
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         .toggleStyle(.switch)
@@ -41,7 +36,7 @@ struct DisplaysView: View {
                         "No displays found",
                         systemImage: "display.trianglebadge.exclamationmark",
                         description: Text(
-                            "Motionpaper will configure displays automatically when they become available.")
+                            "Displays show up here when they're connected.")
                     )
                     .frame(maxWidth: .infinity, minHeight: 260)
                 } else {
@@ -194,12 +189,7 @@ private struct DisplayCard: View {
 
                     VStack(alignment: .leading, spacing: 7) {
                         HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Scene zoom").font(.caption.weight(.semibold))
-                                Text("Magnifies around the focal point on this display only.")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
+                            Text("Zoom").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                             Spacer()
                             Text("\(Int((assignment.zoom * 100).rounded()))%")
                                 .font(.caption.monospacedDigit().weight(.semibold))

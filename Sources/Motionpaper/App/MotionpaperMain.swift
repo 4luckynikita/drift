@@ -24,26 +24,16 @@ enum MotionpaperMain {
                 await SelfTest.runNativeAerial(to: URL(fileURLWithPath: path, isDirectory: true))
             }
         }
-        if let path = value(after: "--render-readme-screenshot", in: arguments) {
-            runAsyncCommand { await SelfTest.renderScreenshot(to: URL(fileURLWithPath: path)) }
-        }
-        if arguments.contains("--render-gradient-editor-screenshot") {
-            guard let path = value(after: "--render-gradient-editor-screenshot", in: arguments) else {
-                fputs("--render-gradient-editor-screenshot requires an output path.\n", stderr)
+        if let index = arguments.firstIndex(of: "--render-screenshot") {
+            guard arguments.indices.contains(index + 2) else {
+                fputs(
+                    "usage: --render-screenshot <library|displays|playback|general|lockScreen|about|editor|dark-presets> <output.png>\n",
+                    stderr)
                 Darwin.exit(64)
             }
-            runAsyncCommand {
-                await SelfTest.renderGradientEditorScreenshot(to: URL(fileURLWithPath: path))
-            }
-        }
-        if arguments.contains("--render-dark-presets-screenshot") {
-            guard let path = value(after: "--render-dark-presets-screenshot", in: arguments) else {
-                fputs("--render-dark-presets-screenshot requires an output path.\n", stderr)
-                Darwin.exit(64)
-            }
-            runAsyncCommand {
-                await SelfTest.renderDarkPresetsScreenshot(to: URL(fileURLWithPath: path))
-            }
+            let name = arguments[index + 1]
+            let url = URL(fileURLWithPath: arguments[index + 2])
+            runAsyncCommand { await SelfTest.renderScreenshot(named: name, to: url) }
         }
 
         let application = NSApplication.shared

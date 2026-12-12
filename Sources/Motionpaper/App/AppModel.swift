@@ -6,30 +6,24 @@ import UniformTypeIdentifiers
 enum StudioSection: String, CaseIterable, Identifiable {
     case library
     case displays
-    case playback
-    case general
     case lockScreen
-    case about
+    case settings
 
     var id: String { rawValue }
     var title: String {
         switch self {
         case .library: "Library"
         case .displays: "Displays"
-        case .playback: "Playback"
-        case .general: "General"
         case .lockScreen: "Lock Screen"
-        case .about: "About"
+        case .settings: "Settings"
         }
     }
     var symbol: String {
         switch self {
-        case .library: "rectangle.stack.fill"
+        case .library: "square.grid.2x2"
         case .displays: "display.2"
-        case .playback: "play.square.stack"
-        case .general: "gearshape.fill"
-        case .lockScreen: "lock.square.stack.fill"
-        case .about: "info.circle.fill"
+        case .lockScreen: "lock"
+        case .settings: "gearshape"
         }
     }
 }
@@ -585,7 +579,7 @@ final class AppModel: ObservableObject {
                     kind: .info,
                     title: "Native Lock Screen enabled — experimental",
                     message:
-                        "Motionpaper registered \(item.title) with Tahoe's native wallpaper renderer. No separate Update Native Copy step is required. Please test at least three consecutive lock/unlock cycles with Control–Command–Q, the power/Touch ID button, and lid wake; Restore Original Setup reverses the integration when the saved nodes remain safe to restore."
+                        "Motionpaper registered \(item.title) with Tahoe's native wallpaper renderer. No separate Update Native Copy step is required. Please test at least three consecutive lock/unlock cycles with Control–Command–Q, the power/Touch ID button, and lid wake; Restore Previous Wallpaper reverses the integration when the saved nodes remain safe to restore."
                 )
                 if self.currentWallpaper != item {
                     self.synchronizeNativeLockScreenIfActive()
@@ -804,7 +798,7 @@ final class AppModel: ObservableObject {
                         kind: .info,
                         title: "Companion installed",
                         message:
-                            "Select Motionpaper in Wallpaper settings, then use Start Selected Screen Saver for a deterministic test. Control–Command–Q may bypass the companion and show Tahoe's current system wallpaper instead. The legacy companion's presentation during authentication and lid wake remains unverified."
+                            "Select Motionpaper in Wallpaper settings, then use Start Screen Saver for a deterministic test. Control–Command–Q may bypass the companion and show Tahoe's current system wallpaper instead. The legacy companion's presentation during authentication and lid wake remains unverified."
                     )
                 }
             } catch is CancellationError {

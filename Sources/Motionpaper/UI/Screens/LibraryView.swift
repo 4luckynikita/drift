@@ -10,7 +10,7 @@ struct LibraryView: View {
     @State private var renameText = ""
     @State private var removalTarget: WallpaperItem?
 
-    private let columns = [GridItem(.adaptive(minimum: 210, maximum: 300), spacing: 16)]
+    private let columns = [GridItem(.adaptive(minimum: 150, maximum: 260), spacing: 14)]
 
     private var selection: WallpaperItem? {
         guard let id = model.selectedWallpaperID else { return model.currentWallpaper }
@@ -26,10 +26,7 @@ struct LibraryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(alignment: .bottom) {
-                SectionHeader(
-                    title: "Library",
-                    subtitle: "Built-in scenes, custom gradients, and videos that stay entirely on your Mac."
-                )
+                SectionHeader(title: "Library")
                 Spacer()
                 HStack(spacing: 10) {
                     Menu {
@@ -103,7 +100,8 @@ struct LibraryView: View {
                     }
                     .padding(24)
                 }
-                .frame(minWidth: 470)
+                .frame(minWidth: 400, maxWidth: .infinity)
+                .layoutPriority(1)
                 .searchable(text: $model.searchText, placement: .toolbar, prompt: "Search library")
                 .overlay {
                     if model.filteredWallpapers.isEmpty {
@@ -139,7 +137,7 @@ struct LibraryView: View {
                         rename: { beginRename(selection) },
                         remove: { removalTarget = selection }
                     )
-                    .frame(minWidth: 255, idealWidth: 285, maxWidth: 320)
+                    .frame(minWidth: 240, idealWidth: 280, maxWidth: 320)
                 }
             }
         }
@@ -192,31 +190,26 @@ struct LibraryView: View {
     private func beginNewGradient(from scene: ProceduralScene?) {
         let definition: ProceduralGradientDefinition
         let title: String
-        let origin: String
         if let scene {
             definition = scene.definition
             title = uniqueTitle("\(scene.name) Custom")
-            origin = "Starting from the built-in \(scene.name) preset"
         } else {
             definition = ProceduralGradientDefinition(
                 background: ProceduralRGBA(red: 0.008, green: 0.010, blue: 0.025, alpha: 1),
+                // Two colors, so a new gradient looks finished before any editing.
                 fields: [
-                    ProceduralGradientField(
-                        color: ProceduralRGBA(red: 0.45, green: 0.30, blue: 1, alpha: 1),
-                        strength: 0.65,
-                        spread: 1
-                    )
+                    ProceduralGradientField(color: ProceduralRGBA(red: 0.45, green: 0.30, blue: 1, alpha: 1)),
+                    ProceduralGradientField(color: ProceduralRGBA(red: 0.96, green: 0.36, blue: 0.62, alpha: 1)),
                 ],
-                motionSeed: randomMotionSeed(excluding: 0)
+                motionSeed: randomMotionSeed(excluding: 0),
+                motionStyle: .orbit
             )
             title = uniqueTitle("Untitled Gradient")
-            origin = "Clean canvas with one visible, editable color field"
         }
         gradientEditor = GradientEditorConfiguration(
             replacingItemID: nil,
             title: title,
             definition: definition,
-            originLabel: origin,
             honorReduceMotion: model.state.preferences.honorReduceMotion
         )
     }
@@ -230,24 +223,16 @@ struct LibraryView: View {
             replacingItemID: item.id,
             title: item.title,
             definition: definition,
-            originLabel: "Editing a custom gradient from your library",
             honorReduceMotion: model.state.preferences.honorReduceMotion
         )
     }
 
     private func beginDuplicatingGradient(_ item: WallpaperItem) {
         guard let definition = item.source.proceduralDefinition else { return }
-        let origin: String
-        if item.isBuiltIn {
-            origin = "Customizing the built-in \(item.title) preset"
-        } else {
-            origin = "Creating an independent copy of \(item.title)"
-        }
         gradientEditor = GradientEditorConfiguration(
             replacingItemID: nil,
             title: uniqueTitle(item.isBuiltIn ? "\(item.title) Custom" : "\(item.title) Copy"),
             definition: definition,
-            originLabel: origin,
             honorReduceMotion: model.state.preferences.honorReduceMotion
         )
     }
@@ -305,20 +290,22 @@ private struct WallpaperCard: View {
             ZStack(alignment: .topTrailing) {
                 WallpaperArtwork(item: item, isPaused: true)
                     .aspectRatio(16 / 10, contentMode: .fit)
-                HStack(spacing: 6) {
-                    if isMissing {
-                        Label("Missing", systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    } else if isActive {
-                        Label("Live", systemImage: "waveform")
-                            .foregroundStyle(.green)
+                if isMissing || isActive {
+                    Group {
+                        if isMissing {
+                            Label("Missing", systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                        } else {
+                            Label("Live", systemImage: "waveform")
+                                .foregroundStyle(.green)
+                        }
                     }
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(9)
                 }
-                .font(.caption2.bold())
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(.ultraThinMaterial, in: Capsule())
-                .padding(9)
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title).font(.headline).lineLimit(1)
@@ -415,7 +402,7 @@ private struct WallpaperInspector: View {
                     Text(scene.subtitle).font(.callout).foregroundStyle(.secondary)
                 } else if case .customGradient(let definition) = item.source {
                     Text(
-                        "\(definition.fields.count) color \(definition.fields.count == 1 ? "field" : "fields") · \(String(format: "%.2f", definition.motionSpeed))× motion"
+                        "\(definition.fields.count) \(definition.fields.count == 1 ? "color" : "colors") · \(definition.motionStyle.name)"
                     )
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -442,7 +429,7 @@ private struct WallpaperInspector: View {
             if item.source.proceduralDefinition != nil {
                 Button(action: editGradient) {
                     Label(
-                        item.isBuiltIn ? "Customize Preset…" : "Edit Gradient…",
+                        item.isBuiltIn ? "Customize…" : "Edit…",
                         systemImage: "slider.horizontal.3"
                     )
                     .frame(maxWidth: .infinity)
@@ -462,14 +449,6 @@ private struct WallpaperInspector: View {
                 }
             }
 
-            FeatureLabel(
-                symbol: "rectangle.inset.filled", title: "Independent crop",
-                detail: "Every screen gets its own fill—never one stretched panorama.")
-            FeatureLabel(
-                symbol: "speaker.slash", title: "Silent by construction",
-                detail: item.source.proceduralDefinition == nil
-                    ? "Audio tracks are removed before playback begins."
-                    : "Generated locally with no media playback or Now Playing entry.")
             Spacer()
             if !item.isBuiltIn {
                 Button("Remove from Library", role: .destructive, action: remove)
@@ -487,12 +466,11 @@ private extension WallpaperItem {
         if let metadata { return metadata.compactDescription }
         switch source {
         case .procedural:
-            return "GENERATIVE · BUILT IN"
-        case .customGradient(let definition):
-            let fieldLabel = definition.fields.count == 1 ? "1 FIELD" : "\(definition.fields.count) FIELDS"
-            return "GENERATIVE · CUSTOM · \(fieldLabel)"
+            return "Gradient"
+        case .customGradient:
+            return "Custom gradient"
         case .video:
-            return "VIDEO"
+            return "Video"
         }
     }
 }

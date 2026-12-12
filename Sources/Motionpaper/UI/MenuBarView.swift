@@ -86,7 +86,7 @@ struct MenuBarView: View {
                         model.startSelectedScreenSaver()
                     }
                 } label: {
-                    Label("Start Selected Screen Saver", systemImage: "lock.display")
+                    Label("Start Screen Saver", systemImage: "lock.display")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)

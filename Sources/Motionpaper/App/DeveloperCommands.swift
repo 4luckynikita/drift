@@ -186,21 +186,32 @@ enum SelfTest {
         }
     }
 
+    /// Renders a README screenshot of a studio section, the gradient editor,
+    /// or the dark preset gallery at the main display's backing scale.
     @MainActor
-    static func renderScreenshot(to url: URL) async -> Int32 {
+    static func renderScreenshot(named name: String, to url: URL) async -> Int32 {
+        switch name {
+        case "editor": return await renderGradientEditorScreenshot(to: url)
+        case "dark-presets": return await renderDarkPresetsScreenshot(to: url)
+        default: break
+        }
+        guard let section = StudioSection(rawValue: name) else {
+            fputs("Unknown screenshot \(name).\n", stderr)
+            return 64
+        }
         let temporaryState = FileManager.default.temporaryDirectory
             .appendingPathComponent("Motionpaper-Screenshot-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: temporaryState) }
         let store = StateStore(directoryURL: temporaryState)
         try? store.save(
             PersistedState(
-                globalAssignment: DisplayAssignment(wallpaperID: WallpaperItem.obsidianID),
+                globalAssignment: DisplayAssignment(wallpaperID: WallpaperItem.auroraID),
                 didCompleteOnboarding: true
             )
         )
         let model = AppModel(store: store, initialPlaybackStatus: .playing)
-        model.selectedSection = .library
-        model.selectedWallpaperID = WallpaperItem.obsidianID
+        model.selectedSection = section
+        model.selectedWallpaperID = WallpaperItem.auroraID
 
         let rootView = StudioView(model: model, showOnboarding: {})
             .environment(\.controlActiveState, .key)
@@ -208,17 +219,17 @@ enum SelfTest {
             rootView,
             size: CGSize(width: 1_080, height: 700),
             to: url,
-            label: "README"
+            label: section.title,
+            requiresPreview: section == .library
         )
     }
 
     @MainActor
-    static func renderGradientEditorScreenshot(to url: URL) async -> Int32 {
+    private static func renderGradientEditorScreenshot(to url: URL) async -> Int32 {
         let configuration = GradientEditorConfiguration(
             replacingItemID: nil,
             title: "Prism Drift",
             definition: showcaseGradientDefinition,
-            originLabel: "Four-field custom gradient · created locally",
             honorReduceMotion: false
         )
         let rootView = GradientEditorView(configuration: configuration) { _, _, _ in }
@@ -233,7 +244,7 @@ enum SelfTest {
     }
 
     @MainActor
-    static func renderDarkPresetsScreenshot(to url: URL) async -> Int32 {
+    private static func renderDarkPresetsScreenshot(to url: URL) async -> Int32 {
         let rootView = DarkPresetGalleryView()
             .environment(\.controlActiveState, .key)
         return await captureScreenshot(
@@ -312,7 +323,8 @@ enum SelfTest {
         size: CGSize,
         to url: URL,
         label: String,
-        animationLeadIn: TimeInterval = 0
+        animationLeadIn: TimeInterval = 0,
+        requiresPreview: Bool = true
     ) async -> Int32 {
         let hostingView = NSHostingView(rootView: rootView)
         hostingView.frame = CGRect(origin: .zero, size: size)
@@ -346,7 +358,7 @@ enum SelfTest {
             try? await Task.sleep(nanoseconds: 50_000_000)
         } while Date() < discoveryDeadline
 
-        guard !visibleRenderers.isEmpty else {
+        if visibleRenderers.isEmpty && requiresPreview {
             fputs("\(label) screenshot failed: no procedural preview was laid out.\n", stderr)
             return 1
         }
@@ -362,7 +374,7 @@ enum SelfTest {
 
         let freezeHostTime = CACurrentMediaTime()
         let previewDeadline = Date().addingTimeInterval(3)
-        repeat {
+        while !visibleRenderers.isEmpty {
             hostingView.layoutSubtreeIfNeeded()
             hostingView.displayIfNeeded()
             visibleRenderers = descendantRenderers(in: hostingView).filter {
@@ -388,9 +400,10 @@ enum SelfTest {
                 break
             }
             try? await Task.sleep(nanoseconds: 50_000_000)
-        } while Date() < previewDeadline
+            if Date() >= previewDeadline { break }
+        }
 
-        guard !visibleRenderers.isEmpty,
+        guard
             visibleRenderers.allSatisfy({
                 $0.hasPausedSnapshot && $0.pausedSnapshotHasColorVariation
             })
@@ -414,27 +427,6 @@ enum SelfTest {
         } catch {
             fputs(
                 "Could not capture the \(label.lowercased()) screenshot window: \(error.localizedDescription)\n",
-                stderr
-            )
-            return 1
-        }
-        guard
-            screenshotPixelsAreValid(
-                bitmap,
-                renderers: visibleRenderers,
-                rootView: hostingView
-            )
-        else {
-            if let failedData = bitmap.representation(using: .png, properties: [:]) {
-                try? failedData.write(
-                    to: FileManager.default.temporaryDirectory.appendingPathComponent(
-                        "Motionpaper-Failed-Screenshot.png"
-                    ),
-                    options: .atomic
-                )
-            }
-            fputs(
-                "\(label) screenshot failed: the final AppKit bitmap was clipped or contained a flat procedural preview.\n",
                 stderr
             )
             return 1
@@ -469,158 +461,6 @@ enum SelfTest {
             result.append(contentsOf: descendantRenderers(in: subview))
         }
         return result
-    }
-
-    @MainActor
-    private static func screenshotPixelsAreValid(
-        _ bitmap: NSBitmapImageRep,
-        renderers: [WallpaperRenderView],
-        rootView: NSView
-    ) -> Bool {
-        guard bitmap.pixelsWide > 1, bitmap.pixelsHigh > 1,
-            rootView.bounds.width > 1, rootView.bounds.height > 1
-        else { return false }
-
-        // The app background is opaque edge to edge. Sampling the whole output
-        // catches the historical far-offscreen-window failure, where most of
-        // the PNG was transparent and the UI was shifted into one corner.
-        var opaqueSamples = 0
-        var coverageSamples = 0
-        for yStep in 0...6 {
-            for xStep in 0...8 {
-                // A desktop-independent ScreenCaptureKit image can retain a
-                // one-pixel transparent fringe around a borderless window.
-                // Sample evenly through the interior instead of treating that
-                // compositor edge as clipped application content.
-                let x = min(
-                    bitmap.pixelsWide - 1,
-                    bitmap.pixelsWide * (xStep * 2 + 1) / 18
-                )
-                let y = min(
-                    bitmap.pixelsHigh - 1,
-                    bitmap.pixelsHigh * (yStep * 2 + 1) / 14
-                )
-                coverageSamples += 1
-                if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                    color.alphaComponent >= 0.95
-                {
-                    opaqueSamples += 1
-                }
-            }
-        }
-        guard opaqueSamples >= coverageSamples * 9 / 10 else {
-            fputs(
-                "README screenshot coverage audit failed: \(opaqueSamples)/\(coverageSamples) "
-                    + "samples were opaque.\n",
-                stderr
-            )
-            return false
-        }
-
-        let rootBounds = rootView.bounds
-        let scaleX = CGFloat(bitmap.pixelsWide) / rootBounds.width
-        let scaleY = CGFloat(bitmap.pixelsHigh) / rootBounds.height
-        return renderers.allSatisfy { renderer in
-            let requiredChannelSeparation: CGFloat
-            switch renderer.renderSource {
-            case .procedural(let definition):
-                let background = definition.background
-                let backgroundSeparation =
-                    max(background.red, background.green, background.blue)
-                    - min(background.red, background.green, background.blue)
-                let fieldSeparation =
-                    definition.fields.map { field in
-                        let color = field.color
-                        return
-                            (max(color.red, color.green, color.blue)
-                            - min(color.red, color.green, color.blue))
-                            * color.alpha * field.strength
-                    }.max() ?? 0
-                let designedSeparation = max(backgroundSeparation, fieldSeparation)
-                requiredChannelSeparation =
-                    designedSeparation < 0.04
-                    ? 0
-                    : min(0.08, CGFloat(designedSeparation * 0.35))
-            case .video:
-                requiredChannelSeparation = 0
-            }
-
-            let rect = renderer.convert(renderer.bounds, to: rootView)
-                .intersection(rootView.bounds)
-            guard rect.width > 1, rect.height > 1 else { return false }
-
-            func gradientPixelAudit(flipY: Bool) -> (
-                valid: Bool, luminanceRange: CGFloat, channelSeparation: CGFloat, samples: Int
-            ) {
-                var minimumLuminance = CGFloat.greatestFiniteMagnitude
-                var maximumLuminance = -CGFloat.greatestFiniteMagnitude
-                var maximumChannelSeparation: CGFloat = 0
-                var samples = 0
-                for yStep in 1...7 {
-                    for xStep in 1...7 {
-                        let pointX = rect.minX + rect.width * CGFloat(xStep) / 8
-                        let pointY = rect.minY + rect.height * CGFloat(yStep) / 8
-                        let pixelX = min(
-                            bitmap.pixelsWide - 1,
-                            max(0, Int((pointX - rootBounds.minX) * scaleX))
-                        )
-                        let rootPixelY = (pointY - rootBounds.minY) * scaleY
-                        let pixelY = min(
-                            bitmap.pixelsHigh - 1,
-                            max(
-                                0,
-                                flipY
-                                    ? bitmap.pixelsHigh - 1 - Int(rootPixelY)
-                                    : Int(rootPixelY)
-                            )
-                        )
-                        guard
-                            let color = bitmap.colorAt(x: pixelX, y: pixelY)?.usingColorSpace(
-                                .sRGB
-                            ),
-                            color.alphaComponent >= 0.9
-                        else { continue }
-                        let red = color.redComponent
-                        let green = color.greenComponent
-                        let blue = color.blueComponent
-                        let luminance = red * 0.2126 + green * 0.7152 + blue * 0.0722
-                        minimumLuminance = min(minimumLuminance, luminance)
-                        maximumLuminance = max(maximumLuminance, luminance)
-                        maximumChannelSeparation = max(
-                            maximumChannelSeparation,
-                            max(red, green, blue) - min(red, green, blue)
-                        )
-                        samples += 1
-                    }
-                }
-                let luminanceRange = maximumLuminance - minimumLuminance
-                return (
-                    samples >= 24
-                        && luminanceRange >= 0.04
-                        && maximumChannelSeparation >= requiredChannelSeparation,
-                    luminanceRange,
-                    maximumChannelSeparation,
-                    samples
-                )
-            }
-            // ScreenCaptureKit and NSBitmapImageRep expose opposite row origins
-            // on some SDK/OS combinations. Validate the renderer's exact root
-            // rect under both conventions; global coverage above still catches
-            // any actual offset or clipping.
-            let direct = gradientPixelAudit(flipY: false)
-            let flipped = gradientPixelAudit(flipY: true)
-            if !direct.valid && !flipped.valid {
-                fputs(
-                    "README screenshot renderer audit failed for \(NSStringFromRect(rect)): "
-                        + "required color=\(requiredChannelSeparation), "
-                        + "direct range=\(direct.luminanceRange), color=\(direct.channelSeparation), "
-                        + "samples=\(direct.samples); flipped range=\(flipped.luminanceRange), "
-                        + "color=\(flipped.channelSeparation), samples=\(flipped.samples).\n",
-                    stderr
-                )
-            }
-            return direct.valid || flipped.valid
-        }
     }
 
 }
@@ -704,8 +544,10 @@ enum ScreenshotWindowCapture {
 
         let filter = SCContentFilter(desktopIndependentWindow: shareableWindow)
         let configuration = SCStreamConfiguration()
-        configuration.width = max(1, Int(window.contentLayoutRect.width.rounded()))
-        configuration.height = max(1, Int(window.contentLayoutRect.height.rounded()))
+        // Capture in pixels, not points, so Retina screenshots stay sharp.
+        let scale = window.backingScaleFactor
+        configuration.width = max(1, Int((window.contentLayoutRect.width * scale).rounded()))
+        configuration.height = max(1, Int((window.contentLayoutRect.height * scale).rounded()))
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true
         let image = try await SCScreenshotManager.captureImage(

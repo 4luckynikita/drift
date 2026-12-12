@@ -80,10 +80,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openStudioFromMenu() { showStudio(section: .library) }
-    @objc private func showAboutFromMenu() { showStudio(section: .about) }
+    @objc private func showAboutFromMenu() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
     @objc private func importFromMenu() { model.importUsingPanel() }
     @objc private func togglePlaybackFromMenu() { model.togglePause() }
-    @objc private func showPreferencesFromMenu() { showStudio(section: .general) }
+    @objc private func showPreferencesFromMenu() { showStudio(section: .settings) }
 
     private func showStudio(section: StudioSection) {
         model.selectedSection = section

@@ -106,7 +106,7 @@ An interrupted operation may be reported as **Needs Repair** on the next launch.
 
 The transaction and fault-injection suite models filesystem errors and process interruption. It does not establish crash-consistent persistence across sudden power loss, so that stronger guarantee is not claimed.
 
-After commit, Motionpaper ends the pause and independently requires both a fresh trusted `WallpaperAgent` (excluding the frozen identities) and the expected committed native state. A non-clean watchdog result is logged as a warning if those authoritative checks pass. Failure of either authoritative check leaves a receipt-backed, recoverable installation rather than silently reverting files while a wallpaper process may be reading them. Refresh status, then use Re-enable or Restore Original Setup.
+After commit, Motionpaper ends the pause and independently requires both a fresh trusted `WallpaperAgent` (excluding the frozen identities) and the expected committed native state. A non-clean watchdog result is logged as a warning if those authoritative checks pass. Failure of either authoritative check leaves a receipt-backed, recoverable installation rather than silently reverting files while a wallpaper process may be reading them. Refresh status, then use Re-enable or Restore Previous Wallpaper.
 
 ## Disable and restore behavior
 
@@ -126,7 +126,7 @@ If the wallpaper becomes grey, black, stale, or absent:
 
 1. Do not disable SIP, turn off authenticated-root protection, change authorization rules, or replace files under `/System`.
 2. If System Settings still works, select a non-Motionpaper wallpaper. Then reopen Motionpaper and disable the native integration. Motionpaper will preserve the newer manual choice while removing data it can prove it owns.
-3. If Motionpaper reports **Needs Repair** and offers Restore Original Setup, keep `Native Lock Screen/Backups` intact and use that action. If no Restore action is offered, Motionpaper lacks enough verified ownership metadata to mutate the files safely; preserve the folder, export diagnostics from About, and file an issue instead of deleting anything manually.
+3. If Motionpaper reports **Needs Repair** and offers Restore Previous Wallpaper, keep `Native Lock Screen/Backups` intact and use that action. If no Restore action is offered, Motionpaper lacks enough verified ownership metadata to mutate the files safely; preserve the folder, export diagnostics from About, and file an issue instead of deleting anything manually.
 4. If the wallpaper picker is stale after a successful restore, log out and back in. Restarting the current user's wallpaper agent may also refresh it, but save work first because the desktop can flash.
 5. If neither Motionpaper nor System Settings can restore the wallpaper, preserve the backup directory and open an issue with the macOS build number and Motionpaper diagnostics. Do not publish a personal source video or a backup that contains private local paths.
 

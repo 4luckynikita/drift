@@ -315,14 +315,37 @@ struct StatusPill: View {
     }
 }
 
+/// A titled settings-style page: the page header above a grouped form.
+struct FormPage<Content: View>: View {
+    let title: String
+    var subtitle: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeader(title: title, subtitle: subtitle)
+                .padding(.horizontal, 28)
+                .padding(.top, 24)
+            Form { content }
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, 8)
+        }
+        .frame(maxWidth: 720, maxHeight: .infinity, alignment: .topLeading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct SectionHeader: View {
     let title: String
-    let subtitle: String
+    var subtitle: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.system(size: 28, weight: .bold, design: .rounded))
-            Text(subtitle).font(.callout).foregroundStyle(.secondary)
+            if let subtitle {
+                Text(subtitle).font(.callout).foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -360,5 +383,23 @@ private extension Double {
         guard isFinite, self >= 0, self <= 315_576_000 else { return "Unknown duration" }
         let total = Int(rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+}
+
+/// The full-color app icon. The system's icon image follows the user's icon
+/// tint setting, so this loads the bundled artwork instead.
+struct AppLogo: View {
+    let size: CGFloat
+
+    private static let image: NSImage =
+        Bundle.main.url(forResource: "AppIcon", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+        ?? NSApplication.shared.applicationIconImage
+
+    var body: some View {
+        Image(nsImage: Self.image)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
