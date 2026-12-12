@@ -51,7 +51,7 @@ EXPECTED_BUNDLE_IDENTIFIER="$("${PLIST_BUDDY}" -c 'Print :CFBundleIdentifier' "$
 [[ "$("${PLIST_BUDDY}" -c 'Print :LSUIElement' "${APP_INFO_PLIST}")" == "true" ]]
 
 printf 'Verifying universal executables…\n'
-/usr/bin/xcrun lipo "${APP_EXECUTABLE}" -verify_arch arm64 x86_64
+for arch in arm64 x86_64; do /usr/bin/xcrun lipo "${APP_EXECUTABLE}" -verify_arch "${arch}"; done
 if /usr/bin/otool -L "${APP_EXECUTABLE}" | /usr/bin/grep -Eq '/opt/homebrew|/usr/local'; then
     printf 'error: app executable contains a non-system Homebrew/local dynamic-library dependency\n' >&2
     /usr/bin/otool -L "${APP_EXECUTABLE}" >&2
@@ -71,7 +71,7 @@ if [[ -d "${SCREEN_SAVER_PATH}" ]]; then
     [[ "$("${PLIST_BUDDY}" -c 'Print :NSPrincipalClass' "${SCREEN_SAVER_INFO_PLIST}")" == "MotionpaperScreenSaverView" ]]
     [[ "$("${PLIST_BUDDY}" -c 'Print :OwnerIdentifier' "${SCREEN_SAVER_OWNERSHIP_PLIST}")" == "io.github.fourluckynikita.motionpaper" ]]
     [[ "$("${PLIST_BUDDY}" -c 'Print :FormatVersion' "${SCREEN_SAVER_OWNERSHIP_PLIST}")" == "1" ]]
-    /usr/bin/xcrun lipo "${SCREEN_SAVER_EXECUTABLE}" -verify_arch arm64 x86_64
+    for arch in arm64 x86_64; do /usr/bin/xcrun lipo "${SCREEN_SAVER_EXECUTABLE}" -verify_arch "${arch}"; done
     if ! /usr/bin/file "${SCREEN_SAVER_EXECUTABLE}" | /usr/bin/grep -q 'bundle'; then
         printf 'error: screen saver executable is not an MH_BUNDLE\n' >&2
         exit 70

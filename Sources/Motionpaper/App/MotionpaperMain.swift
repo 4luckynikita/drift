@@ -40,6 +40,15 @@ enum MotionpaperMain {
                 await SelfTest.renderGradientEditorScreenshot(to: URL(fileURLWithPath: path))
             }
         }
+        if arguments.contains("--render-dark-presets-screenshot") {
+            guard let path = value(after: "--render-dark-presets-screenshot", in: arguments) else {
+                fputs("--render-dark-presets-screenshot requires an output path.\n", stderr)
+                Darwin.exit(64)
+            }
+            runAsyncCommand {
+                await SelfTest.renderDarkPresetsScreenshot(to: URL(fileURLWithPath: path))
+            }
+        }
 
         let application = NSApplication.shared
         let delegate = AppDelegate()
@@ -92,7 +101,10 @@ private enum SelfTest {
         )
         guard abs(plan.sourceRect.width - 1080) < 0.001,
             plan.destinationRect == CGRect(x: 0, y: 0, width: 1000, height: 1000),
-            WallpaperItem.builtIns.count == 3,
+            WallpaperItem.builtIns.count == ProceduralScene.allCases.count,
+            zip(WallpaperItem.builtIns, ProceduralScene.allCases).allSatisfy({ item, scene in
+                item.id == scene.wallpaperID && item.source == .procedural(scene)
+            }),
             MTLCreateSystemDefaultDevice() != nil
         else {
             fputs("Motionpaper self-test failed.\n", stderr)
@@ -130,8 +142,13 @@ private enum SelfTest {
     @MainActor
     static func runNativeAerial(to directoryURL: URL) async -> Int32 {
         do {
-            guard let aurora = WallpaperItem.builtIns.first(where: { $0.id == WallpaperItem.auroraID }) else {
-                fputs("Motionpaper native Aerial self-test failed: Aurora is unavailable.\n", stderr)
+            guard
+                let aurora = WallpaperItem.builtIns.first(where: { $0.id == WallpaperItem.auroraID }),
+                let blackGlass = WallpaperItem.builtIns.first(where: {
+                    $0.id == WallpaperItem.blackGlassID
+                })
+            else {
+                fputs("Motionpaper native Aerial self-test failed: a built-in is unavailable.\n", stderr)
                 return 1
             }
 
@@ -186,6 +203,7 @@ private enum SelfTest {
                     .validation(duration: 0.5),
                     false
                 ),
+                ("dark-built-in", blackGlass, .validation(duration: 0.5), true),
                 (
                     "custom-slow-1-field",
                     WallpaperItem(title: "Slow Field", source: .customGradient(slowDefinition)),
@@ -241,7 +259,9 @@ private enum SelfTest {
                         + "\(report.videoSampleCount) samples"
                 )
             }
-            print("Motionpaper native Aerial self-test passed (built-in and custom extremes).")
+            print(
+                "Motionpaper native Aerial self-test passed (color/dark built-ins and custom extremes)."
+            )
             return 0
         } catch {
             fputs("Motionpaper native Aerial self-test failed: \(error.localizedDescription)\n", stderr)
@@ -255,9 +275,15 @@ private enum SelfTest {
             .appendingPathComponent("Motionpaper-Screenshot-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: temporaryState) }
         let store = StateStore(directoryURL: temporaryState)
-        try? store.save(PersistedState(didCompleteOnboarding: true))
+        try? store.save(
+            PersistedState(
+                globalAssignment: DisplayAssignment(wallpaperID: WallpaperItem.obsidianID),
+                didCompleteOnboarding: true
+            )
+        )
         let model = AppModel(store: store, initialPlaybackStatus: .playing)
         model.selectedSection = .library
+        model.selectedWallpaperID = WallpaperItem.obsidianID
 
         let rootView = StudioView(model: model, showOnboarding: {})
             .environment(\.controlActiveState, .key)
@@ -285,6 +311,19 @@ private enum SelfTest {
             size: CGSize(width: 1_120, height: 800),
             to: url,
             label: "Gradient editor",
+            animationLeadIn: 2.75
+        )
+    }
+
+    @MainActor
+    static func renderDarkPresetsScreenshot(to url: URL) async -> Int32 {
+        let rootView = DarkPresetGalleryView()
+            .environment(\.controlActiveState, .key)
+        return await captureScreenshot(
+            rootView,
+            size: CGSize(width: 1_200, height: 800),
+            to: url,
+            label: "Dark presets",
             animationLeadIn: 2.75
         )
     }
@@ -565,6 +604,30 @@ private enum SelfTest {
         let scaleX = CGFloat(bitmap.pixelsWide) / rootBounds.width
         let scaleY = CGFloat(bitmap.pixelsHigh) / rootBounds.height
         return renderers.allSatisfy { renderer in
+            let requiredChannelSeparation: CGFloat
+            switch renderer.renderSource {
+            case .procedural(let definition):
+                let background = definition.background
+                let backgroundSeparation =
+                    max(background.red, background.green, background.blue)
+                    - min(background.red, background.green, background.blue)
+                let fieldSeparation =
+                    definition.fields.map { field in
+                        let color = field.color
+                        return
+                            (max(color.red, color.green, color.blue)
+                            - min(color.red, color.green, color.blue))
+                            * color.alpha * field.strength
+                    }.max() ?? 0
+                let designedSeparation = max(backgroundSeparation, fieldSeparation)
+                requiredChannelSeparation =
+                    designedSeparation < 0.04
+                    ? 0
+                    : min(0.08, CGFloat(designedSeparation * 0.35))
+            case .video:
+                requiredChannelSeparation = 0
+            }
+
             let rect = renderer.convert(renderer.bounds, to: rootView)
                 .intersection(rootView.bounds)
             guard rect.width > 1, rect.height > 1 else { return false }
@@ -617,7 +680,7 @@ private enum SelfTest {
                 return (
                     samples >= 24
                         && luminanceRange >= 0.04
-                        && maximumChannelSeparation >= 0.08,
+                        && maximumChannelSeparation >= requiredChannelSeparation,
                     luminanceRange,
                     maximumChannelSeparation,
                     samples
@@ -632,6 +695,7 @@ private enum SelfTest {
             if !direct.valid && !flipped.valid {
                 fputs(
                     "README screenshot renderer audit failed for \(NSStringFromRect(rect)): "
+                        + "required color=\(requiredChannelSeparation), "
                         + "direct range=\(direct.luminanceRange), color=\(direct.channelSeparation), "
                         + "samples=\(direct.samples); flipped range=\(flipped.luminanceRange), "
                         + "color=\(flipped.channelSeparation), samples=\(flipped.samples).\n",
@@ -642,6 +706,58 @@ private enum SelfTest {
         }
     }
 
+}
+
+private struct DarkPresetGalleryView: View {
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 18), count: 3)
+
+    var body: some View {
+        ZStack {
+            MotionBackground()
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("THE DARK COLLECTION")
+                        .font(.caption.weight(.bold))
+                        .tracking(1.4)
+                        .foregroundStyle(MotionpaperStyle.accent)
+                    Text("Low light. Full motion.")
+                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                    Text("Six built-in gradients, each ready to use or make your own.")
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+
+                LazyVGrid(columns: columns, spacing: 18) {
+                    ForEach(ProceduralScene.darkCollection) { scene in
+                        VStack(alignment: .leading, spacing: 0) {
+                            GradientArtwork(
+                                definition: scene.definition,
+                                honorReduceMotion: false
+                            )
+                            .aspectRatio(16 / 9, contentMode: .fit)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(scene.name)
+                                    .font(.headline)
+                                Text(scene.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .padding(13)
+                        }
+                        .background(MotionpaperStyle.panel)
+                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                .stroke(MotionpaperStyle.border, lineWidth: 1)
+                        }
+                    }
+                }
+            }
+            .padding(32)
+        }
+        .preferredColorScheme(.dark)
+    }
 }
 
 enum ScreenshotWindowCapture {

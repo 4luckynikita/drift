@@ -163,7 +163,7 @@ struct GradientEditorView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    Text("Colors stay put; only their repeatable paths change.")
+                    Text("Colors stay the same; only their repeatable paths change.")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -187,7 +187,7 @@ struct GradientEditorView: View {
                         .accessibilityLabel("Gradient name")
                 }
 
-                editorSection(title: "Canvas", subtitle: "The base color beneath every moving field.") {
+                editorSection(title: "Canvas", subtitle: "Used by single-color gradients, which fade into it.") {
                     RGBColorEditor(
                         title: "Background",
                         color: $draft.background,
@@ -200,6 +200,18 @@ struct GradientEditorView: View {
                     subtitle: "Wallpaper speed is multiplied by the app-wide speed in Playback."
                 ) {
                     VStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Movement", selection: $draft.motionStyle) {
+                                ForEach(ProceduralMotionStyle.allCases) { style in
+                                    Text(style.name).tag(style)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            Text(draft.motionStyle.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         ValueSlider(
                             title: "Gradient speed",
                             value: $draft.motionSpeed,
@@ -228,9 +240,11 @@ struct GradientEditorView: View {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Color Fields").font(.headline)
-                            Text("Each field is a moving light with its own strength and spread.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text(
+                                "Colors share the canvas and blend where they meet. Strength sets a color’s share; spread sets how softly it blends."
+                            )
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         }
                         Spacer()
                         Text("\(draft.fields.count) / 8")
@@ -678,5 +692,15 @@ private extension ProceduralRGBA {
         let green = Int((min(max(green, 0), 1) * 255).rounded())
         let blue = Int((min(max(blue, 0), 1) * 255).rounded())
         return String(format: "#%02X%02X%02X", red, green, blue)
+    }
+}
+
+private extension ProceduralMotionStyle {
+    var summary: String {
+        switch self {
+        case .drift: "Each color sways around its own spot. The calmest option."
+        case .orbit: "The colors circle the screen together, so each one visits every side."
+        case .wander: "Each color takes its own path across the screen, crossing the others."
+        }
     }
 }

@@ -4,6 +4,17 @@ public enum ProceduralScene: String, Codable, CaseIterable, Identifiable, Sendab
     case aurora
     case horizon
     case tide
+    case obsidian
+    case graphite
+    case noir
+    case moonlight
+    case ember
+    case blackGlass
+
+    public static let colorCollection: [ProceduralScene] = [.aurora, .horizon, .tide]
+    public static let darkCollection: [ProceduralScene] = [
+        .obsidian, .graphite, .noir, .moonlight, .ember, .blackGlass,
+    ]
 
     public var id: String { rawValue }
 
@@ -12,6 +23,12 @@ public enum ProceduralScene: String, Codable, CaseIterable, Identifiable, Sendab
         case .aurora: "Aurora"
         case .horizon: "Afterglow"
         case .tide: "Moon Tide"
+        case .obsidian: "Obsidian"
+        case .graphite: "Graphite"
+        case .noir: "Noir"
+        case .moonlight: "Moonlight"
+        case .ember: "Ember"
+        case .blackGlass: "Black Glass"
         }
     }
 
@@ -20,6 +37,29 @@ public enum ProceduralScene: String, Codable, CaseIterable, Identifiable, Sendab
         case .aurora: "Violet light, slowly folding"
         case .horizon: "A warm horizon after sunset"
         case .tide: "Deep blue currents in moonlight"
+        case .obsidian: "Soft silver drifting through black"
+        case .graphite: "Cool slate with a brushed-metal glow"
+        case .noir: "High-contrast light in pure monochrome"
+        case .moonlight: "Blue-gray light across a midnight sky"
+        case .ember: "Banked embers moving under charcoal"
+        case .blackGlass: "Ink-black depth with cool reflections"
+        }
+    }
+
+    /// Stable identity for the immutable library item represented by this scene.
+    /// Persisted display assignments store this UUID, so existing values must
+    /// never be renumbered even when the built-in catalog grows.
+    public var wallpaperID: UUID {
+        switch self {
+        case .aurora: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B01")!
+        case .horizon: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B02")!
+        case .tide: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B03")!
+        case .obsidian: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B04")!
+        case .graphite: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B05")!
+        case .noir: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B06")!
+        case .moonlight: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B07")!
+        case .ember: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B08")!
+        case .blackGlass: UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B09")!
         }
     }
 }
@@ -102,30 +142,24 @@ public struct WallpaperItem: Identifiable, Codable, Equatable, Sendable {
         return false
     }
 
-    public static let auroraID = UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B01")!
-    public static let horizonID = UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B02")!
-    public static let tideID = UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B03")!
+    public static let auroraID = ProceduralScene.aurora.wallpaperID
+    public static let horizonID = ProceduralScene.horizon.wallpaperID
+    public static let tideID = ProceduralScene.tide.wallpaperID
+    public static let obsidianID = ProceduralScene.obsidian.wallpaperID
+    public static let graphiteID = ProceduralScene.graphite.wallpaperID
+    public static let noirID = ProceduralScene.noir.wallpaperID
+    public static let moonlightID = ProceduralScene.moonlight.wallpaperID
+    public static let emberID = ProceduralScene.ember.wallpaperID
+    public static let blackGlassID = ProceduralScene.blackGlass.wallpaperID
 
-    public static let builtIns: [WallpaperItem] = [
+    public static let builtIns: [WallpaperItem] = ProceduralScene.allCases.map { scene in
         WallpaperItem(
-            id: auroraID,
-            title: ProceduralScene.aurora.name,
-            source: .procedural(.aurora),
+            id: scene.wallpaperID,
+            title: scene.name,
+            source: .procedural(scene),
             dateAdded: .distantPast
-        ),
-        WallpaperItem(
-            id: horizonID,
-            title: ProceduralScene.horizon.name,
-            source: .procedural(.horizon),
-            dateAdded: .distantPast
-        ),
-        WallpaperItem(
-            id: tideID,
-            title: ProceduralScene.tide.name,
-            source: .procedural(.tide),
-            dateAdded: .distantPast
-        ),
-    ]
+        )
+    }
 }
 
 public enum WallpaperScaleMode: String, Codable, CaseIterable, Identifiable, Sendable {

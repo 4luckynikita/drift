@@ -186,7 +186,7 @@ private extension ProceduralRenderBenchmark {
             )
 
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .bgra8Unorm_srgb,
+                pixelFormat: .bgra8Unorm,
                 width: Int(bounds.width),
                 height: Int(bounds.height),
                 mipmapped: false

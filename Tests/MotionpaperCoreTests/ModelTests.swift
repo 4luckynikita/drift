@@ -4,9 +4,56 @@ import XCTest
 
 final class ModelTests: XCTestCase {
     func testBuiltInIdentifiersAreStableAndUnique() {
+        let expected = [
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B01")!,
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B02")!,
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B03")!,
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B04")!,
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B05")!,
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B06")!,
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B07")!,
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B08")!,
+            UUID(uuidString: "E8DA0AF4-3137-4EF8-83EE-65C8A3A32B09")!,
+        ]
         let identifiers = WallpaperItem.builtIns.map(\.id)
+        XCTAssertEqual(identifiers, expected)
+        XCTAssertEqual(ProceduralScene.allCases.map(\.wallpaperID), expected)
         XCTAssertEqual(Set(identifiers).count, identifiers.count)
         XCTAssertEqual(identifiers.first, WallpaperItem.auroraID)
+        XCTAssertEqual(WallpaperItem.builtIns.count, ProceduralScene.allCases.count)
+        for (item, scene) in zip(WallpaperItem.builtIns, ProceduralScene.allCases) {
+            XCTAssertEqual(item.title, scene.name)
+            XCTAssertEqual(item.source, .procedural(scene))
+            XCTAssertTrue(item.isBuiltIn)
+        }
+    }
+
+    func testBuiltInSceneRawValuesRemainPersistable() throws {
+        let expectedRawValues = [
+            "aurora",
+            "horizon",
+            "tide",
+            "obsidian",
+            "graphite",
+            "noir",
+            "moonlight",
+            "ember",
+            "blackGlass",
+        ]
+        XCTAssertEqual(ProceduralScene.allCases.map(\.rawValue), expectedRawValues)
+        XCTAssertEqual(
+            (ProceduralScene.colorCollection + ProceduralScene.darkCollection).map(\.rawValue),
+            expectedRawValues
+        )
+
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        for scene in ProceduralScene.allCases {
+            XCTAssertEqual(
+                try decoder.decode(ProceduralScene.self, from: encoder.encode(scene)),
+                scene
+            )
+        }
     }
 
     func testNormalizedPointClampsToValidRange() {

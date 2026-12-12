@@ -1294,6 +1294,7 @@ final class NativeLockScreenManager: ObservableObject {
         let payload = NativeWallpaperSourceFingerprintPayload(
             mediaPreparationRevision: nativeMediaPreparationRevision,
             wallpaper: item,
+            proceduralPixels: item.source.proceduralDefinition.map(ProceduralPixelContract.init),
             liveFileIdentity: liveFileIdentity
         )
         let encoder = JSONEncoder()
@@ -1349,7 +1350,7 @@ final class NativeLockScreenManager: ObservableObject {
 
     /// Bump whenever the prepared native movie contract changes. Older ownership receipts have no
     /// source fingerprint, so the temporal-layer rollout naturally reconciles once on first launch.
-    nonisolated private static let nativeMediaPreparationRevision = 2
+    nonisolated private static let nativeMediaPreparationRevision = 3
 
     nonisolated private static func path(_ candidate: URL, isWithin root: URL) -> Bool {
         let candidatePath = candidate.standardizedFileURL.path
@@ -1494,6 +1495,7 @@ private struct NativeAerialDiskReceipt: Decodable {
 private struct NativeWallpaperSourceFingerprintPayload: Encodable {
     let mediaPreparationRevision: Int
     let wallpaper: WallpaperItem
+    let proceduralPixels: ProceduralPixelContract?
     let liveFileIdentity: NativeWallpaperLiveFileIdentity?
 }
 

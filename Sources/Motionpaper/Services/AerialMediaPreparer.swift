@@ -111,7 +111,7 @@ enum AerialMediaPreparationError: LocalizedError {
 enum AerialMediaPreparer {
     private static let proceduralGate = ProceduralAerialPreparationGate()
     private static let proceduralCache = ProceduralAerialDerivativeCache()
-    private static let proceduralRendererRevision = 2
+    private static let proceduralRendererRevision = 3
 
     static func prepare(
         item: WallpaperItem,
@@ -249,6 +249,7 @@ struct ProceduralPixelContract: Encodable {
     let motionAmount: Double
     let fieldScale: Double
     let motionSeed: UInt64
+    let motionStyle: ProceduralMotionStyle
 
     init(_ proposedDefinition: ProceduralGradientDefinition) {
         let definition = proposedDefinition.repaired()
@@ -260,6 +261,7 @@ struct ProceduralPixelContract: Encodable {
         motionAmount = definition.motionAmount
         fieldScale = definition.fieldScale
         motionSeed = definition.motionSeed
+        motionStyle = definition.motionStyle
     }
 }
 

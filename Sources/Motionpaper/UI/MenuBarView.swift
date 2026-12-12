@@ -12,6 +12,31 @@ struct MenuBarView: View {
         model.currentWallpaper ?? WallpaperItem.builtIns[0]
     }
 
+    /// Keep the popover compact without allowing a larger built-in catalog to
+    /// crowd the user's own wallpapers out of Quick Switch. The active item is
+    /// always first, followed by at most two available personal items and
+    /// built-in fallbacks. That leaves an escape route even if local media has
+    /// moved or lives on a disconnected volume.
+    private var quickSwitchItems: [WallpaperItem] {
+        var seen: Set<UUID> = []
+        var result: [WallpaperItem] = []
+
+        func append(_ item: WallpaperItem) {
+            guard result.count < 4, seen.insert(item.id).inserted else { return }
+            result.append(item)
+        }
+
+        append(current)
+        for item in model.state.importedWallpapers
+        where model.isWallpaperAvailable(item) && result.count < 3 {
+            append(item)
+        }
+        for item in WallpaperItem.builtIns where result.count < 4 {
+            append(item)
+        }
+        return result
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .bottomLeading) {
@@ -71,7 +96,7 @@ struct MenuBarView: View {
 
                 VStack(alignment: .leading, spacing: 7) {
                     Text("QUICK SWITCH").font(.caption2.weight(.bold)).foregroundStyle(.tertiary)
-                    ForEach(Array(model.wallpapers.prefix(4))) { item in
+                    ForEach(quickSwitchItems) { item in
                         let isAvailable = model.isWallpaperAvailable(item)
                         Button {
                             model.setWallpaper(item)

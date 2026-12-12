@@ -391,7 +391,7 @@ final class LockScreenManager: ObservableObject {
         return true
     }
 
-    nonisolated fileprivate static let legacyProceduralMediaPreparationRevision = 1
+    nonisolated fileprivate static let legacyProceduralMediaPreparationRevision = 2
     nonisolated fileprivate static let proceduralWorkingDirectoryPrefix = ".procedural-"
     nonisolated private static let proceduralWorkingDirectoryMarker =
         ".motionpaper-procedural-work-v1"

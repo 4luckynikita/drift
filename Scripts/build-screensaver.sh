@@ -135,7 +135,7 @@ fi
     --sign "${IDENTITY}" \
     "${STAGED_BUNDLE}"
 
-"${XCRUN}" lipo "${CONTENTS_DIRECTORY}/MacOS/${EXECUTABLE_NAME}" -verify_arch arm64 x86_64
+for arch in arm64 x86_64; do "${XCRUN}" lipo "${CONTENTS_DIRECTORY}/MacOS/${EXECUTABLE_NAME}" -verify_arch "${arch}"; done
 if ! /usr/bin/file "${CONTENTS_DIRECTORY}/MacOS/${EXECUTABLE_NAME}" | /usr/bin/grep -q 'bundle'; then
     printf 'error: screen saver executable is not an MH_BUNDLE\n' >&2
     exit 70

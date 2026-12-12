@@ -35,6 +35,28 @@ final class StateStoreTests: XCTestCase {
         XCTAssertTrue(contents.contains("\"schemaVersion\""))
     }
 
+    func testCurrentStateResolvesNewDarkBuiltInsWithoutMigration() throws {
+        let store = StateStore(directoryURL: temporaryDirectory)
+        var state = PersistedState(
+            globalAssignment: DisplayAssignment(wallpaperID: WallpaperItem.blackGlassID),
+            displayAssignments: [
+                "portrait": DisplayAssignment(wallpaperID: WallpaperItem.emberID)
+            ],
+            didCompleteOnboarding: true
+        )
+        state.schemaVersion = PersistedState.currentSchemaVersion
+        try store.save(state)
+
+        let loaded = try store.load()
+
+        XCTAssertEqual(loaded, state)
+        XCTAssertEqual(loaded.wallpaper(id: loaded.globalAssignment.wallpaperID)?.title, "Black Glass")
+        XCTAssertEqual(
+            loaded.wallpaper(id: loaded.displayAssignments["portrait"]!.wallpaperID)?.title,
+            "Ember"
+        )
+    }
+
     func testCorruptStateIsPreservedBeforeReset() throws {
         let store = StateStore(directoryURL: temporaryDirectory)
         try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
