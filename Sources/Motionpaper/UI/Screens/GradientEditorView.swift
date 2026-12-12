@@ -163,7 +163,7 @@ struct GradientEditorView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
-                    Text("Colors stay put; only their repeatable paths change.")
+                    Text("Colors stay the same; only their repeatable paths change.")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -200,6 +200,18 @@ struct GradientEditorView: View {
                     subtitle: "Wallpaper speed is multiplied by the app-wide speed in Playback."
                 ) {
                     VStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Picker("Movement", selection: $draft.motionStyle) {
+                                ForEach(ProceduralMotionStyle.allCases) { style in
+                                    Text(style.name).tag(style)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            Text(draft.motionStyle.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         ValueSlider(
                             title: "Gradient speed",
                             value: $draft.motionSpeed,
@@ -680,5 +692,15 @@ private extension ProceduralRGBA {
         let green = Int((min(max(green, 0), 1) * 255).rounded())
         let blue = Int((min(max(blue, 0), 1) * 255).rounded())
         return String(format: "#%02X%02X%02X", red, green, blue)
+    }
+}
+
+private extension ProceduralMotionStyle {
+    var summary: String {
+        switch self {
+        case .drift: "Each color sways around its own spot. The calmest option."
+        case .orbit: "The colors circle the screen together, so each one visits every side."
+        case .wander: "Each color takes its own path across the screen, crossing the others."
+        }
     }
 }

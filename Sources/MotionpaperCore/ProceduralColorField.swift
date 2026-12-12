@@ -41,9 +41,8 @@ public enum ProceduralColorField {
         public var chroma: Double
     }
 
-    /// Field positions for a phase. Each field has a home spot spread around
-    /// the canvas so every chosen color stays visible, and drifts around it on
-    /// integer-frequency paths so `phase` 0 and 2π are the same frame.
+    /// Field positions for a phase. Every path uses whole-number frequencies
+    /// or whole turns, so `phase` 0 and 2π are the same frame.
     public static func nodes(
         phase: Double,
         repairedDefinition definition: ProceduralGradientDefinition
@@ -51,26 +50,62 @@ public enum ProceduralColorField {
         let count = definition.fields.count
         let motion = definition.motionAmount
         let seedAngle = seededUnit(definition.motionSeed, salt: 0x51) * 2 * .pi
+        // Orbit direction varies with the seed.
+        let turn: Double = seededUnit(definition.motionSeed, salt: 0x52) < 0.5 ? 1 : -1
         return definition.fields.enumerated().map { index, field in
-            let home: (x: Double, y: Double)
+            // Home offset from the canvas center: a ring for small palettes, a
+            // sunflower spiral for larger ones so the middle is covered too.
+            let homeRadius: Double
+            let homeAngle: Double
             if count == 1 {
-                home = (0.5, 0.5)
+                (homeRadius, homeAngle) = (0, 0)
             } else if count <= 4 {
-                // A ring filling the 16:9 canvas.
-                let angle = seedAngle + Double(index) / Double(count) * 2 * .pi
-                home = (0.5 + 0.34 * cos(angle), 0.5 + 0.34 * sin(angle))
+                homeRadius = 0.34
+                homeAngle = seedAngle + Double(index) / Double(count) * 2 * .pi
             } else {
-                // A sunflower spiral spaces larger palettes evenly, middle
-                // included, where a ring would leave a hole or crowd an inner one.
-                let radius = 0.4 * ((Double(index) + 0.5) / Double(count)).squareRoot()
-                let angle = seedAngle + Double(index) * 2.399_963_229_728_653
-                home = (0.5 + radius * cos(angle), 0.5 + radius * sin(angle))
+                homeRadius = 0.4 * ((Double(index) + 0.5) / Double(count)).squareRoot()
+                homeAngle = seedAngle + Double(index) * 2.399_963_229_728_653
             }
             let offset = seededUnit(definition.motionSeed, salt: UInt64(index)) * 2 * .pi
             let frequency = Double(1 + index % 3)
-            let drift = 0.13 * motion
-            let x = home.x + drift * sin(phase * frequency + offset) / canvasAspect * 1.4
-            let y = home.y + drift * cos(phase * (frequency + 1) + offset * 1.7)
+
+            let x: Double
+            let y: Double
+            switch definition.motionStyle {
+            case .drift:
+                // Each color sways around its home and keeps its territory.
+                let drift = 0.13 * motion
+                x =
+                    0.5 + homeRadius * cos(homeAngle)
+                    + drift * sin(phase * frequency + offset) / canvasAspect * 1.4
+                y =
+                    0.5 + homeRadius * sin(homeAngle)
+                    + drift * cos(phase * (frequency + 1) + offset * 1.7)
+            case .orbit:
+                // The arrangement turns once per loop, so every color passes
+                // over every side of the screen. The ring breathes in and out
+                // so colors also cross the middle. A single color circles.
+                let spin = motion > 0 ? turn * phase : 0
+                let base = count == 1 ? 0.28 : homeRadius
+                let breathe = 1 + 0.45 * min(motion, 1) * sin(2 * phase + offset)
+                let angle = homeAngle + spin
+                x = 0.5 + base * breathe * cos(angle)
+                y = 0.5 + base * breathe * sin(angle)
+            case .wander:
+                // Independent Lissajous paths spanning the canvas. Distinct
+                // frequency pairs keep colors from moving in lockstep.
+                let pairs: [(Double, Double)] = [
+                    (1, 2), (2, 1), (1, 1), (2, 3), (3, 2), (1, 3), (3, 1), (2, 1),
+                ]
+                let (fx, fy) = pairs[index % pairs.count]
+                let amplitude = 0.36 * min(motion, 1.25)
+                let rest = (
+                    x: 0.5 + homeRadius * cos(homeAngle) * (1 - min(motion, 1)),
+                    y: 0.5 + homeRadius * sin(homeAngle) * (1 - min(motion, 1))
+                )
+                x = rest.x + amplitude * sin(fx * phase + homeAngle + offset)
+                y = rest.y + amplitude * sin(fy * phase + offset * 1.3)
+            }
             let pulse = 1 + 0.14 * motion * sin(phase * Double(1 + (index + 1) % 3) + offset)
             // Fields sit closer together as the palette grows; shrinking the
             // reach with them keeps every color its own territory.

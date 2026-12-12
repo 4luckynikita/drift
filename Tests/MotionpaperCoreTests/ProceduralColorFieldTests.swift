@@ -154,6 +154,61 @@ final class ProceduralColorFieldTests: XCTestCase {
         XCTAssertEqual(encode(linear.z), 0.6, accuracy: 1e-6)
     }
 
+    func testEveryMovementStyleLoopsSeamlesslyAndFreezesWithoutMotion() {
+        for style in ProceduralMotionStyle.allCases {
+            for count in [1, 3, 6] {
+                var gradient = definition(Array(repeating: rgba(1, 0.3, 0.5), count: count))
+                gradient.motionStyle = style
+                let start = ProceduralColorField.nodes(phase: 0, repairedDefinition: gradient)
+                let end = ProceduralColorField.nodes(phase: 2 * .pi, repairedDefinition: gradient)
+                XCTAssertEqual(start.map(\.x), end.map(\.x), accuracy: 1e-9)
+                XCTAssertEqual(start.map(\.y), end.map(\.y), accuracy: 1e-9)
+                gradient.motionAmount = 0
+                XCTAssertEqual(
+                    ProceduralColorField.nodes(phase: 0, repairedDefinition: gradient),
+                    ProceduralColorField.nodes(phase: 2.2, repairedDefinition: gradient),
+                    "\(style) moves at zero motion"
+                )
+            }
+        }
+    }
+
+    /// The reason Orbit and Wander exist: with Drift a color keeps its side of
+    /// the screen, while the traveling styles carry every color across both
+    /// halves during one loop.
+    func testTravelingStylesCarryEveryColorAcrossTheScreen() {
+        for style in ProceduralMotionStyle.allCases {
+            var gradient = definition([rgba(1, 0, 0), rgba(0, 0, 1), rgba(0, 1, 0)])
+            gradient.motionStyle = style
+            let samples = (0..<120).map {
+                ProceduralColorField.nodes(phase: Double($0) / 120 * 2 * .pi, repairedDefinition: gradient)
+            }
+            for index in 0..<3 {
+                let xs = samples.map { $0[index].x }
+                let crossesMiddle = xs.min()! < 0.4 && xs.max()! > 0.6
+                if style == .drift {
+                    XCTAssertFalse(crossesMiddle, "drift should keep color \(index) in place")
+                } else {
+                    XCTAssertTrue(crossesMiddle, "\(style) leaves color \(index) on one side")
+                }
+            }
+        }
+    }
+
+    func testGradientsSavedBeforeMovementStylesDecodeAsDrift() throws {
+        var gradient = definition([rgba(1, 0, 0), rgba(0, 0, 1)])
+        gradient.motionStyle = .wander
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(gradient)) as! [String: Any]
+        XCTAssertEqual(json["motionStyle"] as? String, "wander")
+        json["motionStyle"] = nil
+        let legacy = try JSONDecoder().decode(
+            ProceduralGradientDefinition.self,
+            from: JSONSerialization.data(withJSONObject: json)
+        )
+        XCTAssertEqual(legacy.motionStyle, .drift)
+        XCTAssertEqual(legacy.fields, gradient.fields)
+    }
+
     func testEveryBuiltInRendersFiniteDistinctFrames() {
         for scene in ProceduralScene.allCases {
             let gradient = scene.definition.repaired()

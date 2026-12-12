@@ -9,13 +9,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - A six-scene Dark collection with two monochrome looks, cool graphite and moonlight palettes, a low ember glow, and a glassy blue-black preset. Every scene can be cloned into the gradient editor.
+- Gradient movement styles: Drift keeps each color near its own spot, Orbit circles the whole arrangement around the screen, and Wander sends each color on its own path. Color presets now use Orbit and dark presets use Wander; gradients saved earlier keep Drift.
 
 ### Changed
 
+- Gradients now mix the chosen colors in OKLab instead of screen-blending glows over a background. Any palette stays vivid, complementary colors no longer meet through gray, the background no longer shows through as dark patches, and the vignette is gone. Saved gradients keep their settings, though they render differently; built-in presets were retuned.
 - Menu-bar Quick Switch now keeps the active wallpaper first, includes up to two available personal items, and always retains a built-in fallback as the bundled catalog grows.
 
 ### Fixed
 
+- Desktop wallpapers, videos included, no longer look washed out. Gamma was encoded twice when rendering into the desktop drawable.
+- `make build` works with current Xcode, whose `lipo` accepts one architecture per `-verify_arch`.
 - Include the resolved procedural pixel contract in native Lock Screen source fingerprints so a tuned built-in scene cannot leave an older generated movie installed.
 
 ## [1.1.0] - 2026-09-05

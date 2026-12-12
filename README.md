@@ -26,7 +26,7 @@ By default, the configured macOS wallpaper stays untouched underneath Motionpape
 ## Highlights
 
 - **Native and efficient.** AVFoundation decoding—hardware-accelerated where the codec and Mac support it—and Core Image feed Metal-backed renderers; the same video shown on multiple displays shares one source pipeline.
-- **A real gradient studio.** Start blank or customize any of nine built-in presets, then edit RGB/hex colors, field strength and spread, motion, tempo, and a repeatable motion seed with an exact live preview.
+- **A real gradient studio.** Start blank or customize any of nine built-in presets, then pick colors and a movement style (Drift, Orbit, or Wander) and fine-tune strength, spread, motion, tempo, and a repeatable motion seed with an exact live preview.
 - **Correct on every display.** Each screen gets its own aspect-fill, fit, and focal-point transform. Motionpaper never stretches one giant canvas across the display arrangement.
 - **Silent by design.** Audio tracks are not rendered, media controls are not registered, and wallpaper playback stays out of Now Playing.
 - **Made for macOS desktops.** Wallpaper windows remain below icons and normal apps, ignore input, follow Spaces, and adapt to display hot-plugging and layout changes.
@@ -86,7 +86,7 @@ Choose **New Gradient** in the Library to start from a blank canvas or any built
   <img src="docs/images/motionpaper-gradient-studio.png" width="960" alt="Motionpaper Gradient Studio editing a four-field custom wallpaper with an exact live preview">
 </p>
 
-Each custom gradient stores its background, one to eight moving color fields, field strength and spread, overall field scale, motion amount, motion speed, and deterministic motion seed directly in Motionpaper's local settings. Six fields is the recommended practical maximum for battery-friendly multi-display use; fields seven and eight are available for more complex compositions. The editor keeps changes in a private draft until **Save** or **Save & Apply**, so moving a slider cannot repeatedly rebuild an active Lock Screen copy.
+Each custom gradient stores its background, one to eight moving color fields, field strength and spread, overall field scale, movement style, motion amount, motion speed, and deterministic motion seed directly in Motionpaper's local settings. Six fields is the recommended practical maximum for battery-friendly multi-display use; fields seven and eight are available for more complex compositions. The editor keeps changes in a private draft until **Save** or **Save & Apply**, so moving a slider cannot repeatedly rebuild an active Lock Screen copy.
 
 The saved gradient speed is part of the wallpaper and therefore carries into generated screen-saver and native Lock Screen media. The separate Playback speed setting is a desktop-wide multiplier for temporarily speeding up or slowing down all live wallpaper playback.
 

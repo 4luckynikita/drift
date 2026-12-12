@@ -86,6 +86,28 @@ public struct ProceduralGradientField: Identifiable, Codable, Equatable, Sendabl
     }
 }
 
+/// How a gradient's colors travel over one loop.
+public enum ProceduralMotionStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Each color sways around its own spot. Calm; colors keep their territory.
+    case drift
+    /// The whole arrangement circles the canvas, so every color sweeps across
+    /// the full screen once per loop.
+    case orbit
+    /// Each color follows its own looping path across the canvas, crossing the
+    /// others.
+    case wander
+
+    public var id: String { rawValue }
+
+    public var name: String {
+        switch self {
+        case .drift: "Drift"
+        case .orbit: "Orbit"
+        case .wander: "Wander"
+        }
+    }
+}
+
 /// A complete, portable description of a procedural gradient wallpaper.
 ///
 /// The definition is embedded in `WallpaperSource.customGradient`, so custom
@@ -103,6 +125,7 @@ public struct ProceduralGradientDefinition: Codable, Equatable, Sendable {
     public var motionAmount: Double
     public var fieldScale: Double
     public var motionSeed: UInt64
+    public var motionStyle: ProceduralMotionStyle
 
     public init(
         background: ProceduralRGBA,
@@ -110,8 +133,10 @@ public struct ProceduralGradientDefinition: Codable, Equatable, Sendable {
         motionSpeed: Double = 1,
         motionAmount: Double = 1,
         fieldScale: Double = 1,
-        motionSeed: UInt64 = 0
+        motionSeed: UInt64 = 0,
+        motionStyle: ProceduralMotionStyle = .drift
     ) {
+        self.motionStyle = motionStyle
         self.background = background.repaired()
         self.fields = Self.repairedFields(fields)
         self.motionSpeed = Self.clamped(motionSpeed, to: Self.motionSpeedRange, fallback: 1)
@@ -127,8 +152,28 @@ public struct ProceduralGradientDefinition: Codable, Equatable, Sendable {
             motionSpeed: motionSpeed,
             motionAmount: motionAmount,
             fieldScale: fieldScale,
-            motionSeed: motionSeed
+            motionSeed: motionSeed,
+            motionStyle: motionStyle
         )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case background, fields, motionSpeed, motionAmount, fieldScale, motionSeed, motionStyle
+    }
+
+    /// Gradients saved before movement styles existed decode as `drift`, the
+    /// only motion they had. Values are stored as decoded; repair stays at the
+    /// persistence and source boundaries, as before.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        background = try container.decode(ProceduralRGBA.self, forKey: .background)
+        fields = try container.decode([ProceduralGradientField].self, forKey: .fields)
+        motionSpeed = try container.decode(Double.self, forKey: .motionSpeed)
+        motionAmount = try container.decode(Double.self, forKey: .motionAmount)
+        fieldScale = try container.decode(Double.self, forKey: .fieldScale)
+        motionSeed = try container.decode(UInt64.self, forKey: .motionSeed)
+        motionStyle =
+            try container.decodeIfPresent(ProceduralMotionStyle.self, forKey: .motionStyle) ?? .drift
     }
 
     private static func repairedFields(
@@ -246,6 +291,9 @@ extension ProceduralScene {
         let motionAmount: Double
         let fieldScale: Double
         let motionSeed: UInt64
+        // Color presets travel the whole screen; dark presets let their pools
+        // of light roam.
+        let motionStyle: ProceduralMotionStyle = Self.colorCollection.contains(self) ? .orbit : .wander
 
         switch self {
         case .aurora:
@@ -376,7 +424,8 @@ extension ProceduralScene {
             motionSpeed: motionSpeed,
             motionAmount: motionAmount,
             fieldScale: fieldScale,
-            motionSeed: motionSeed
+            motionSeed: motionSeed,
+            motionStyle: motionStyle
         )
     }
 
