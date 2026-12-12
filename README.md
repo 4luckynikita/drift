@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/app-icon.png" width="144" height="144" alt="Motionpaper app icon">
+  <img src="Resources/AppIcon.png" width="144" height="144" alt="Motionpaper app icon">
 </p>
 
 <h1 align="center">Motionpaper</h1>
@@ -154,7 +154,7 @@ You can also open `Package.swift` directly in Xcode and run the Motionpaper exec
 
 ## Contributing and security
 
-Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Please do not disclose a vulnerability in a public issue. Follow the private reporting process in [SECURITY.md](SECURITY.md).
 

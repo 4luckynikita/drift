@@ -61,12 +61,6 @@ public final class StateStore {
         try data.write(to: stateURL, options: [.atomic, .completeFileProtectionUnlessOpen])
     }
 
-    public func diagnosticsDirectory() throws -> URL {
-        let url = directoryURL.appendingPathComponent("Diagnostics", isDirectory: true)
-        try fileManager.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
-    }
-
     private func preserveCorruptState() throws {
         guard fileManager.fileExists(atPath: stateURL.path) else { return }
         let formatter = ISO8601DateFormatter()

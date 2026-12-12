@@ -2,7 +2,7 @@
 
 Thanks for helping make Motionpaper better. Contributions of focused fixes, tests, documentation, accessibility improvements, and measured performance work are welcome.
 
-Please read the [Code of Conduct](CODE_OF_CONDUCT.md) before participating. Security issues follow a separate [private reporting process](SECURITY.md) and must not be filed publicly.
+Security issues follow a separate [private reporting process](SECURITY.md) and must not be filed publicly.
 
 ## Before opening a pull request
 
