@@ -17,7 +17,7 @@
 
 Motionpaper turns a built-in scene, custom gradient, or local video into a silent, continuously looping desktop wallpaper. It is designed for the details that make a wallpaper utility disappear into the Mac: independent framing on every display, synchronized playback, click-through desktop windows, sensible power behavior, and no surprise appearance in Control Center's **Now Playing** panel.
 
-By default, the configured macOS wallpaper stays untouched underneath Motionpaper. Quit the app and the ordinary desktop returns immediately. An explicitly enabled, Tahoe-only native Lock Screen experiment is the exception: it temporarily registers a prepared copy of the selected item with the current user's private Aerial wallpaper store, with backups and guarded restoration.
+Motionpaper draws in windows just above the desktop, so quitting it leaves your Mac's own wallpaper in place. By default it also sets that wallpaper to a still of the Motionpaper wallpaper, so the lock screen matches; you can turn that off.
 
 <p align="center">
   <img src="docs/images/motionpaper-library.png" width="960" alt="Motionpaper Library showing built-in live wallpapers and playback status">
@@ -26,13 +26,13 @@ By default, the configured macOS wallpaper stays untouched underneath Motionpape
 ## Highlights
 
 - **Native and efficient.** AVFoundation decoding—hardware-accelerated where the codec and Mac support it—and Core Image feed Metal-backed renderers; the same video shown on multiple displays shares one source pipeline.
-- **A real gradient studio.** Start blank or customize any of nine built-in presets, then pick colors and a movement style (Drift, Orbit, or Wander) and fine-tune strength, spread, motion, tempo, and a repeatable motion seed with an exact live preview.
+- **A real gradient studio.** Start blank or customize any of nine built-in presets, then pick colors and a movement style (Drift, Orbit, or Wander) and tune speed, movement, and each color's strength and softness with a live preview.
 - **Correct on every display.** Each screen gets its own aspect-fill, fit, and focal-point transform. Motionpaper never stretches one giant canvas across the display arrangement.
 - **Silent by design.** Audio tracks are not rendered, media controls are not registered, and wallpaper playback stays out of Now Playing.
 - **Made for macOS desktops.** Wallpaper windows remain below icons and normal apps, ignore input, follow Spaces, and adapt to display hot-plugging and layout changes.
-- **Local and private.** There are no accounts, uploads, ads, analytics, or telemetry. Desktop playback references videos where you keep them; both optional Lock Screen integrations disclose their local files and system effects before activation.
+- **Local and private.** There are no accounts, uploads, ads, analytics, or telemetry. Desktop playback references videos where you keep them; the optional Lock Screen features say what they change before you turn them on.
 - **Power aware.** Playback pauses for sleep and lock, supports reduced-motion preferences, and offers Automatic, Battery Saver, and Maximum profiles.
-- **Optional Lock Screen integrations.** A public-framework screen saver handles explicit saver starts; a separate, private Tahoe experiment can register a prepared video or gradient with the native Aerial pipeline. Both are reversible and carry important platform limitations described below.
+- **On the lock screen too.** A still by default, an optional screen saver, and an experimental animated lock screen. See [Lock Screen](#lock-screen).
 
 ## Requirements
 

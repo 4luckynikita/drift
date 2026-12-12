@@ -8,6 +8,7 @@ Motionpaper is a local desktop utility. It does not require an account and does 
 - Motionpaper does not contain ads, analytics, telemetry, or tracking.
 - Wallpaper playback does not use the microphone, camera, Accessibility, or Screen Recording permissions.
 - Motionpaper does not render audio and does not register with Now Playing.
+- By default, Motionpaper sets your Mac's wallpaper to a still of the Motionpaper wallpaper so the lock screen matches. You can turn this off on the Lock Screen page.
 - The optional screen-saver companion is installed only after an explicit click and only for the current user; its disclosed compatibility movie never leaves the Mac.
 - The separate native Tahoe Lock Screen experiment is also opt-in. It changes only the current user's private wallpaper files, keeps local backups and an ownership receipt while active, and requires no administrator or input-monitoring permission.
 
@@ -17,11 +18,13 @@ To restore your setup, Motionpaper stores `~/Library/Application Support/Motionp
 
 - References to videos you selected
 - User-visible wallpaper titles and media metadata such as duration, dimensions, frame rate, and codec; poster frames are cached only in memory while the app runs
-- Saved custom-gradient colors, fields, motion settings, and deterministic seed
+- Saved custom-gradient colors, movement style, and motion settings
 - Per-display wallpaper assignment, Fill/Fit mode, focal point, background color, and scene zoom
-- Playback, power, Reduce Motion override, and launch-at-login preferences
+- Playback, power, Reduce Motion override, launch-at-login, and lock screen still preferences
 
-Desktop playback references source videos in place. If you install the Lock Screen companion, Motionpaper stages the selected all-displays item at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov` because the system screen-saver host cannot reuse the app's live renderer or file access. A small local `current.json` record identifies the content used for that operation. For video, Motionpaper prefers a space-efficient hard link and falls back to a full copy across volumes; for a built-in or saved custom gradient, it locally renders the canonical scene into a silent compatibility movie. The saver selects only the video track during playback, so audio is never decoded. The staged file and record remain local and are removed with the companion's local data.
+Desktop playback references source videos in place. While **Show your wallpaper on the lock screen** is on (the default), Motionpaper writes one PNG still per display to `~/Library/Application Support/Motionpaper/System Wallpaper/` and sets it as the macOS wallpaper for that display, replacing the previous one each time the wallpaper changes. The stills are rendered locally and never leave the Mac.
+
+If you install the Lock Screen companion, Motionpaper stages the selected all-displays item at `~/Library/Application Support/Motionpaper/Lock Screen/current.mov` because the system screen-saver host cannot reuse the app's live renderer or file access. A small local `current.json` record identifies the content used for that operation. For video, Motionpaper prefers a space-efficient hard link and falls back to a full copy across volumes; for a built-in or saved custom gradient, it locally renders the canonical scene into a silent compatibility movie. The saver selects only the video track during playback, so audio is never decoded. The staged file and record remain local and are removed with the companion's local data.
 
 If the screen-saver companion and native Lock Screen request the same procedural wallpaper during one app run, Motionpaper keeps only the most recent validated derivative in an ownership-marked, mode-0700 directory beneath the current user's macOS temporary directory. This avoids rendering the same loop twice. Consumers receive a hard link when possible or a private copy otherwise. The cache object attempts removal when it is torn down, but process termination is not treated as a cleanup guarantee: a later Motionpaper process reclaims only an exactly marked cache whose recorded process no longer exists, and macOS may also purge temporary data. The cache never contains an imported source video.
 
@@ -115,7 +118,7 @@ Security-sensitive reports must use the private process in [SECURITY.md](../SECU
 
 Quit Motionpaper, disable Launch at Login, disable the native Lock Screen experiment if it was enabled, uninstall the screen-saver companion if it was installed, and then move `Motionpaper.app` to the Trash. Disable the native integration before deleting application data: its backups and ownership receipt are needed to restore the previous wallpaper safely and remove only Motionpaper-owned Aerial files. To erase the remaining library and preference record afterward, delete `~/Library/Application Support/Motionpaper`. Motionpaper has no one-click “erase all data” control in v1.1.0.
 
-Removing Motionpaper never removes the source videos it referenced. Normal desktop playback never changes the underlying macOS wallpaper; the explicitly enabled native experiment does, and its disable action conditionally restores the prior selection. If you already chose another wallpaper after activation, that newer choice is preserved.
+Removing Motionpaper never removes the source videos it referenced. The lock screen still changes the macOS wallpaper to a file in Motionpaper's folder, so pick another wallpaper in System Settings before deleting that folder. The native experiment also changes the wallpaper; its disable action restores the prior selection unless you already chose another wallpaper after activation, in which case that newer choice is preserved.
 
 ## Changes to this document
 
