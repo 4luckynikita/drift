@@ -49,6 +49,7 @@ struct LockScreenView: View {
 
     var body: some View {
         FormPage(title: "Lock Screen", subtitle: "Show your wallpaper while your Mac is locked.") {
+            stillSection
             screenSaverSection
             nativeSection
         }
@@ -106,6 +107,27 @@ struct LockScreenView: View {
         }
     }
 
+    private var stillSection: some View {
+        Section {
+            Toggle(
+                "Show your wallpaper on the lock screen",
+                isOn: Binding(
+                    get: { model.state.preferences.matchesSystemWallpaper },
+                    set: { model.setMatchesSystemWallpaper($0) }
+                )
+            )
+            .disabled(nativeManager.hasInstallation)
+        } footer: {
+            Text(
+                nativeManager.hasInstallation
+                    ? "Native Lock Screen is handling this right now."
+                    : "Sets your Mac's wallpaper to a still of your Motionpaper wallpaper. macOS shows it when you lock."
+            )
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     private var screenSaverSection: some View {
         Section {
             LabeledContent("Motionpaper screen saver") {
@@ -139,7 +161,7 @@ struct LockScreenView: View {
             Text("Screen Saver")
         } footer: {
             Text(
-                "Plays your wallpaper whenever the screen saver runs. Select Motionpaper in System Settings › Wallpaper › Screen Saver. Some lock shortcuts skip the screen saver."
+                "Plays your wallpaper after your Mac sits idle. To turn it on, open Screen Saver Settings, choose Custom, then pick Motionpaper under Other. Locking or closing the lid goes straight to the lock screen instead."
             )
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)

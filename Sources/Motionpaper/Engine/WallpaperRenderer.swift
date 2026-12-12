@@ -227,7 +227,7 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     /// ±½ code value of noise in display (sRGB) space. Smooth gradients,
     /// especially dark ones, otherwise show visible banding in an 8-bit
     /// drawable. The pattern is fixed in screen space, so it does not shimmer.
-    private static let ditherNoise: CIImage? = {
+    nonisolated private static let ditherNoise: CIImage? = {
         guard let random = CIFilter(name: "CIRandomGenerator")?.outputImage else { return nil }
         let step: CGFloat = 1.0 / 255.0
         return random.applyingFilter(
@@ -242,7 +242,7 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         )
     }()
 
-    private static func dithered(_ image: CIImage) -> CIImage {
+    nonisolated static func dithered(_ image: CIImage) -> CIImage {
         guard let noise = ditherNoise,
             let sRGB = CGColorSpace(name: CGColorSpace.sRGB),
             let encoded = image.matchedFromWorkingSpace(to: sRGB),
@@ -542,7 +542,7 @@ private extension ProceduralRGBA {
     }
 }
 
-private extension CIColor {
+extension CIColor {
     convenience init(hex: String) {
         let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
         var value: UInt64 = 0
