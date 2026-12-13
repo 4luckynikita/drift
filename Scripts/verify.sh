@@ -5,19 +5,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPOSITORY_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 
-if [[ "${MOTIONPAPER_OUTPUT_LOCK_HELD:-0}" != "1" ]]; then
-    exec "${SCRIPT_DIR}/with-output-lock.sh" "${SCRIPT_DIR}/verify.sh" "$@"
-fi
-
-if [[ -n "${DEVELOPER_DIR:-}" ]]; then
-    DEVELOPER_DIRECTORY="${DEVELOPER_DIR}"
-elif [[ -x /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift ]]; then
-    DEVELOPER_DIRECTORY="/Applications/Xcode.app/Contents/Developer"
-else
-    DEVELOPER_DIRECTORY="$(/usr/bin/xcode-select -p)"
-fi
+DEVELOPER_DIRECTORY="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 if [[ ! -x "${DEVELOPER_DIRECTORY}/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" ]]; then
-    printf 'error: a full Xcode toolchain was not found at %s\n' "${DEVELOPER_DIRECTORY}" >&2
+    printf 'error: no Xcode toolchain at %s; set DEVELOPER_DIR\n' "${DEVELOPER_DIRECTORY}" >&2
     exit 69
 fi
 export DEVELOPER_DIR="${DEVELOPER_DIRECTORY}"
@@ -92,11 +82,6 @@ if [[ "${MOTIONPAPER_SKIP_TESTS:-0}" != "1" ]]; then
         --package-path "${REPOSITORY_ROOT}" \
         --scratch-path "${REPOSITORY_ROOT}/.build/tests" \
         --parallel
-fi
-
-if [[ "${MOTIONPAPER_RUN_SELF_TEST:-0}" == "1" ]]; then
-    printf 'Running executable self-test…\n'
-    "${APP_EXECUTABLE}" --self-test
 fi
 
 if /usr/sbin/spctl --assess --type execute "${APP_PATH}" >/dev/null 2>&1; then

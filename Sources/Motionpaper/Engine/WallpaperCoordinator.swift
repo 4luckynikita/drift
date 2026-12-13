@@ -209,7 +209,8 @@ final class WallpaperCoordinator {
             if case .video(let video) = window.renderer.renderSource, video.nominalFrameRate > 0 {
                 sourceLimit = max(1, Int(ceil(video.nominalFrameRate * preferences.playbackSpeed)))
             } else {
-                sourceLimit = preferences.energyProfile == .maximum ? maxFPS : min(60, maxFPS)
+                // Gradients drift slowly: 30 fps looks the same as 60 at half the cost.
+                sourceLimit = preferences.energyProfile == .maximum ? maxFPS : 30
             }
             let nativeFPS = min(maxFPS, sourceLimit)
             let fps = preferences.energyProfile == .batterySaver ? min(30, nativeFPS) : nativeFPS

@@ -92,7 +92,7 @@ The saved gradient speed is part of the wallpaper and therefore carries into gen
 
 ### Playback and power
 
-- **Automatic** uses the source frame rate and pauses when the session is locked, screens are asleep, or macOS reports serious thermal pressure.
+- **Automatic** plays videos at their own frame rate and gradients at 30 fps, and pauses when the session is locked, screens are asleep, or macOS reports serious thermal pressure.
 - **Battery Saver** limits rendering to 30 fps and pauses in Low Power Mode.
 - **Maximum** renders up to the active display's refresh rate, including 120 fps sources on ProMotion hardware.
 

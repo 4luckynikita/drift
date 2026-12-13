@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-DEVELOPER_DIR ?= $(shell if [[ -x /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift ]]; then printf '%s' /Applications/Xcode.app/Contents/Developer; else /usr/bin/xcode-select -p; fi)
+DEVELOPER_DIR ?= /Applications/Xcode.app/Contents/Developer
 export DEVELOPER_DIR
 
 .DEFAULT_GOAL := build
@@ -20,27 +20,11 @@ package release:
 	./Scripts/package-release.sh $(VERSION)
 
 lint:
-	@paths=(); \
-	for path in Sources Tests; do \
-		if [[ -d "$$path" ]]; then paths+=("$$path"); fi; \
-	done; \
-	if (( $${#paths[@]} > 0 )); then \
-		"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-format" lint --configuration .swift-format --recursive --parallel --strict "$${paths[@]}"; \
-	else \
-		printf 'No Swift source directories are present yet.\n'; \
-	fi
+	"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-format" lint --configuration .swift-format --recursive --parallel --strict Sources Tests
 	@for script in Scripts/*.sh; do /bin/bash -n "$$script"; done
 
 format:
-	@paths=(); \
-	for path in Sources Tests; do \
-		if [[ -d "$$path" ]]; then paths+=("$$path"); fi; \
-	done; \
-	if (( $${#paths[@]} > 0 )); then \
-		"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-format" format --configuration .swift-format --in-place --recursive --parallel "$${paths[@]}"; \
-	else \
-		printf 'No Swift source directories are present yet.\n'; \
-	fi
+	"$(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift-format" format --configuration .swift-format --in-place --recursive --parallel Sources Tests
 
 clean:
-	./Scripts/with-output-lock.sh /bin/rm -rf -- "$(CURDIR)/build" "$(CURDIR)/.build"
+	/bin/rm -rf -- "$(CURDIR)/build" "$(CURDIR)/.build"

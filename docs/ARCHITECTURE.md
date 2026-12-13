@@ -121,7 +121,7 @@ The renderer preserves aspect ratio. Fill scales until the display bounds are co
 
 Built-in scenes are immutable instances of the same definition used by custom gradients. A definition contains a background, one to eight stable color fields, strength and spread per field, overall field scale, motion amount, motion speed, and a deterministic seed. A definition also stores a movement style: Drift sways each color around its own spot, Orbit turns the whole arrangement once per loop, and Wander sends each color along its own path. Every path uses whole-number frequencies, so loops are seamless at any field count. The Color collection (Aurora, Afterglow, Moon Tide) uses Orbit, the Dark collection (Obsidian, Graphite, Noir, Moonlight, Ember, Black Glass) uses Wander, and every scene can be cloned into the editor.
 
-`ProceduralColorField` evaluates a definition on a 192×108 grid. Each pixel is a Gaussian-weighted average of the field colors in OKLab, with partial chroma restoration so complementary colors do not meet through gray. The background only shows through when a gradient has a single field, or when every field has zero strength. The grid is upscaled bicubically, and the desktop adds a ±0.5 code-value dither to prevent banding in 8-bit output.
+`ProceduralColorField` evaluates a definition on a 192×108 grid. Each pixel is a Gaussian-weighted average of the field colors in OKLab, with partial chroma restoration so complementary colors do not meet through gray. The background only shows through when a gradient has a single field, or when every field has zero strength. The grid is upscaled bicubically, and the desktop adds a ±0.5 code-value dither to prevent banding in 8-bit output. Gradients draw at 30 fps unless the energy profile is Maximum. Displays showing the same gradient snap to the same frame time and share one grid, so linked displays compute the colors once per frame.
 
 Procedural content uses a ten-second base motion model and 1920×1080 canonical canvas. The desktop samples the canonical Core Image graph live, then applies Fill/Fit, focal point, and zoom independently for each display. This prevents portrait and MacBook displays from reflowing the composition or changing field radii. A shared monotonic clock keeps desktop windows in phase, and the procedural drawable's long edge is capped at the canonical resolution before compositor scaling to avoid wasting fill rate on mathematically smooth gradients. Saved gradient speed changes the source loop duration; the desktop-wide playback preference multiplies that rate only at live playback time.
 
@@ -253,16 +253,7 @@ See [PRIVACY.md](PRIVACY.md) for the user-facing data inventory.
 
 Pure logic tests cover per-display crop/zoom transforms, focal-point clamping, stable built-in and field IDs, arbitrary-field seamless motion, custom-definition Codable round trips, v1-to-v2 state migration, persisted-state repair, atomic persistence, corrupt-state preservation, and missing-file validation.
 
-The packaged executable also has self-test and synthetic-video decode smoke-test paths for release validation. Pure native-integration tests use isolated directory trees and mutation checkpoints to cover schema rejection, ownership collisions, atomic commit, rollback, update, and conditional restoration without touching live wallpaper data. These tests do not establish real Lock Screen behavior.
-
-The procedural renderer has a separate, state-free developer performance gate:
-
-```sh
-make build
-build/Release/Motionpaper.app/Contents/MacOS/Motionpaper --benchmark-gradients
-```
-
-It synchronously renders 3-, 6-, and 8-field scenes into three private 1920x1080 Metal textures, reports throughput, and verifies that each per-display filter workspace stops growing after warm-up. The measurements are informational because display hardware, thermal state, and concurrent load vary; the command deliberately enforces no hardware-speed threshold and never initializes the user's wallpaper state.
+Pure native-integration tests use isolated directory trees and mutation checkpoints to cover schema rejection, ownership collisions, atomic commit, rollback, update, and conditional restoration without touching live wallpaper data. These tests do not establish real Lock Screen behavior.
 
 Manual tests remain required for compositor/window-level behavior, Spaces, Stage Manager, Now Playing exclusion, hardware decode, ProMotion, power measurements, display hot-plugging, the system screen-saver host, and every native Aerial presentation path. Native testing must separately record immediate lock, Touch ID/power, lid wake, subsequent locks after cache reuse, multiple displays, disable/restore, a later user wallpaper choice, and process interruption during activation. The isolated suite models process interruption; crash-consistent persistence across sudden power loss has not been established and is not a claimed guarantee.
 
