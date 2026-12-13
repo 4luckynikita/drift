@@ -5,6 +5,7 @@ import SwiftUI
 struct LibraryView: View {
     @ObservedObject var model: AppModel
     @State private var dropIsTargeted = false
+    @State private var appleAerials: [AppleAerial] = []
     @State private var gradientEditor: GradientEditorConfiguration?
     @State private var renameTarget: WallpaperItem?
     @State private var renameText = ""
@@ -15,6 +16,17 @@ struct LibraryView: View {
     private var selection: WallpaperItem? {
         guard let id = model.selectedWallpaperID else { return model.currentWallpaper }
         return model.state.wallpaper(id: id)
+    }
+
+    /// Gradients (built-in and your own) first, then videos. Empty sections are hidden.
+    private var librarySections: [(title: String, items: [WallpaperItem])] {
+        let items = model.filteredWallpapers
+        let videos = items.filter {
+            if case .video = $0.source { return true }
+            return false
+        }
+        let gradients = items.filter { item in !videos.contains { $0.id == item.id } }
+        return [("Gradients", gradients), ("Videos", videos)].filter { !$0.items.isEmpty }
     }
 
     private var activeWallpaperIDs: Set<UUID> {
@@ -62,11 +74,25 @@ struct LibraryView: View {
                     .fixedSize()
                     .help("Start blank or use a built-in scene as a preset")
 
-                    Button {
-                        model.importUsingPanel(andApply: false)
+                    Menu {
+                        Button("Choose Video File…") { model.importUsingPanel(andApply: false) }
+                        Section("Apple Aerials on this Mac") {
+                            if appleAerials.isEmpty {
+                                Text("None downloaded yet")
+                            }
+                            ForEach(appleAerials) { aerial in
+                                Button(aerial.title) { model.importAppleAerial(aerial) }
+                            }
+                        }
                     } label: {
                         Label("Import Video", systemImage: "plus")
+                    } primaryAction: {
+                        model.importUsingPanel(andApply: false)
                     }
+                    .menuStyle(.button)
+                    .fixedSize()
+                    .help("Choose a video file, or hold for Apple's downloaded Aerials")
+                    .onAppear { appleAerials = AppleAerialLibrary.downloaded() }
                     .buttonStyle(.borderedProminent)
                     .tint(MotionpaperStyle.accent)
                     .keyboardShortcut("i", modifiers: .command)
@@ -81,21 +107,32 @@ struct LibraryView: View {
             HSplitView {
                 ScrollView {
                     LazyVGrid(columns: columns, spacing: 16) {
-                        ForEach(model.filteredWallpapers) { item in
-                            WallpaperCard(
-                                item: item,
-                                isSelected: item.id == (model.selectedWallpaperID ?? model.currentWallpaper?.id),
-                                isActive: activeWallpaperIDs.contains(item.id),
-                                isMissing: !model.isWallpaperAvailable(item),
-                                select: { model.selectedWallpaperID = item.id },
-                                apply: { model.setWallpaper(item) },
-                                editGradient: { beginEditingGradient(item) },
-                                duplicateGradient: { beginDuplicatingGradient(item) },
-                                rename: { beginRename(item) },
-                                reveal: { model.reveal(item) },
-                                locate: { model.locate(item) },
-                                remove: { removalTarget = item }
-                            )
+                        ForEach(librarySections, id: \.title) { section in
+                            Section {
+                                ForEach(section.items) { item in
+                                    WallpaperCard(
+                                        item: item,
+                                        isSelected: item.id
+                                            == (model.selectedWallpaperID ?? model.currentWallpaper?.id),
+                                        isActive: activeWallpaperIDs.contains(item.id),
+                                        isMissing: !model.isWallpaperAvailable(item),
+                                        select: { model.selectedWallpaperID = item.id },
+                                        apply: { model.setWallpaper(item) },
+                                        editGradient: { beginEditingGradient(item) },
+                                        duplicateGradient: { beginDuplicatingGradient(item) },
+                                        rename: { beginRename(item) },
+                                        reveal: { model.reveal(item) },
+                                        locate: { model.locate(item) },
+                                        remove: { removalTarget = item }
+                                    )
+                                }
+                            } header: {
+                                Text(section.title)
+                                    .font(.headline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.top, section.title == librarySections.first?.title ? 0 : 12)
+                            }
                         }
                     }
                     .padding(24)

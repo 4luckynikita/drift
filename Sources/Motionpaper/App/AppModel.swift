@@ -218,6 +218,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Copies one of Apple's downloaded Aerials into Motionpaper's own folder and imports the copy,
+    /// since macOS deletes its Aerial videos whenever it refreshes the catalog.
+    func importAppleAerial(_ aerial: AppleAerial) {
+        Task {
+            do {
+                importURLs([try await AppleAerialLibrary.copy(aerial)], andApply: false)
+            } catch {
+                notice = AppNotice(
+                    kind: .warning,
+                    title: "Aerial not added",
+                    message: "Motionpaper couldn't copy \(aerial.title): \(error.localizedDescription)"
+                )
+            }
+        }
+    }
+
     func setWallpaper(_ item: WallpaperItem, displayID: String? = nil) {
         guard isWallpaperAvailable(item) else {
             notice = AppNotice(
@@ -460,6 +476,11 @@ final class AppModel: ObservableObject {
         }
         coordinator.invalidateSource(id: item.id)
         ThumbnailService.shared.evict(item.id)
+        if case .video(let reference) = item.source,
+            AppleAerialLibrary.isCopy(URL(fileURLWithPath: reference.originalPath))
+        {
+            try? FileManager.default.removeItem(atPath: reference.originalPath)
+        }
         persistAndApply()
         synchronizeNativeLockScreenIfActive()
         synchronizeLockScreenIfInstalled()

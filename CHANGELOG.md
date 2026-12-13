@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A six-scene Dark collection with two monochrome looks, cool graphite and moonlight palettes, a low ember glow, and a glassy blue-black preset. Every scene can be cloned into the gradient editor.
 - Gradient movement styles: Drift keeps each color near its own spot, Orbit circles the whole arrangement around the screen, and Wander sends each color on its own path. Color presets now use Orbit and dark presets use Wander; gradients saved earlier keep Drift.
 
+### Added
+
+- The Library is split into Gradients and Videos sections.
+- Import Video can add Apple's Aerials that macOS has already downloaded. Motionpaper copies the video into its own folder first, because macOS deletes Aerial videos when it refreshes the catalog. Removing the item from the Library deletes the copy.
+
 ### Changed
 
 - The lock screen now shows a still of your wallpaper by default. Motionpaper sets the Mac's own wallpaper to a full-resolution frame of it with public API, since Tahoe draws that behind the lock screen.
