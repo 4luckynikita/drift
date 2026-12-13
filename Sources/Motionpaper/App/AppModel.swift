@@ -477,9 +477,13 @@ final class AppModel: ObservableObject {
         coordinator.invalidateSource(id: item.id)
         ThumbnailService.shared.evict(item.id)
         if case .video(let reference) = item.source,
-            AppleAerialLibrary.isCopy(URL(fileURLWithPath: reference.originalPath))
+            AppleAerialLibrary.isCopy(URL(fileURLWithPath: reference.originalPath)),
+            !state.importedWallpapers.contains(where: {
+                guard case .video(let other) = $0.source else { return false }
+                return other.originalPath == reference.originalPath
+            })
         {
-            try? FileManager.default.removeItem(atPath: reference.originalPath)
+            AppleAerialLibrary.removeCopy(at: URL(fileURLWithPath: reference.originalPath))
         }
         persistAndApply()
         synchronizeNativeLockScreenIfActive()

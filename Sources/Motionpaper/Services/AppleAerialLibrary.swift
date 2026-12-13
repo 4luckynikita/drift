@@ -35,15 +35,17 @@ enum AppleAerialLibrary {
         .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
-    /// Copies the aerial to `Videos/<title>.mov`, reusing an existing copy.
+    /// Copies the aerial to `Videos/<asset ID>/<title>.mov`, reusing an existing copy. Apple reuses
+    /// titles across assets, so the ID keeps them apart while the filename gives the library its name.
     static func copy(_ aerial: AppleAerial) async throws -> URL {
         let safeTitle = aerial.title.replacingOccurrences(of: "/", with: "-")
-        let destination = copiesDirectory.appendingPathComponent("\(safeTitle).mov")
+        let folder = copiesDirectory.appendingPathComponent(aerial.id, isDirectory: true)
+        let destination = folder.appendingPathComponent("\(safeTitle).mov")
         try await Task.detached(priority: .userInitiated) {
             let fileManager = FileManager.default
             guard !fileManager.fileExists(atPath: destination.path) else { return }
-            try fileManager.createDirectory(at: copiesDirectory, withIntermediateDirectories: true)
-            let partial = copiesDirectory.appendingPathComponent(".\(UUID().uuidString).partial")
+            try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+            let partial = folder.appendingPathComponent(".\(UUID().uuidString).partial")
             defer { try? fileManager.removeItem(at: partial) }
             try fileManager.copyItem(at: aerial.videoURL, to: partial)
             try fileManager.moveItem(at: partial, to: destination)
@@ -52,6 +54,12 @@ enum AppleAerialLibrary {
     }
 
     static func isCopy(_ url: URL) -> Bool {
-        url.standardizedFileURL.deletingLastPathComponent().path == copiesDirectory.standardizedFileURL.path
+        url.standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent().path
+            == copiesDirectory.standardizedFileURL.path
+    }
+
+    /// Deletes a copy and its per-asset folder.
+    static func removeCopy(at url: URL) {
+        try? FileManager.default.removeItem(at: url.standardizedFileURL.deletingLastPathComponent())
     }
 }
