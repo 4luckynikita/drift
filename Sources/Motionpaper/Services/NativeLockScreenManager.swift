@@ -48,10 +48,7 @@ final class NativeLockScreenManager: ObservableObject {
         case unsupportedOperatingSystem(String)
         case operationInProgress
         case wallpaperServiceReloadFailed(String, Int32)
-        case wallpaperServiceDidNotExit(String)
         case wallpaperServiceInspectionFailed(Int32)
-        case wallpaperServiceGuardFailed
-        case wallpaperServiceDidNotRestart
         case insufficientDiskSpace(required: Int64, available: Int64)
         case diskSpaceCouldNotBeMeasured
         case unsafePreparedMediaDirectory
@@ -67,17 +64,11 @@ final class NativeLockScreenManager: ObservableObject {
             case .operationInProgress:
                 "Another Native Lock Screen operation is still finishing."
             case .wallpaperServiceReloadFailed(let name, let status):
-                "macOS did not accept the request to start \(name) after the guarded wallpaper transaction (status \(status)). The owned files remain recoverable; refresh this page before retrying or restoring."
-            case .wallpaperServiceDidNotExit(let name):
-                "macOS did not finish stopping \(name) before the safety timeout. Motionpaper did not continue with another wallpaper-data step after that timeout."
+                "macOS did not accept the request to start \(name) after updating the wallpaper files (status \(status)). The owned files remain recoverable; refresh this page before retrying or restoring."
             case .wallpaperServiceInspectionFailed(let status):
                 "Motionpaper could not safely inspect the current user's wallpaper processes (status \(status)). Any owned files remain recoverable; refresh this page before retrying or restoring."
-            case .wallpaperServiceGuardFailed:
-                "Motionpaper could not complete or verify the guarded handoff to macOS's wallpaper services safely. The owned files remain recoverable; refresh this page before retrying or restoring."
-            case .wallpaperServiceDidNotRestart:
-                "WallpaperAgent did not remain running after macOS was asked to reload it. The native files remain recoverable; log out and back in before retrying or restoring the integration."
             case .insufficientDiskSpace(let required, let available):
-                "Native Lock Screen needs about \(Self.formattedBytes(required)) free for prepared media, transaction snapshots, and rollback headroom; this volume currently reports \(Self.formattedBytes(available)). No Apple wallpaper files were changed."
+                "Native Lock Screen needs about \(Self.formattedBytes(required)) free to prepare and install the wallpaper; this volume currently reports \(Self.formattedBytes(available)). No Apple wallpaper files were changed."
             case .diskSpaceCouldNotBeMeasured:
                 "Motionpaper could not safely measure the free space or existing owned media needed for this operation. No Apple wallpaper files were changed."
             case .unsafePreparedMediaDirectory:
@@ -118,7 +109,7 @@ final class NativeLockScreenManager: ObservableObject {
     var hasInstallation: Bool {
         guard
             let directoryDescriptor = try? Self.openRealDirectoryChain(
-                serviceCoordinationDirectoryChain, createMissing: false)
+                backupDirectoryChain, createMissing: false)
         else { return false }
         defer { close(directoryDescriptor) }
         var information = stat()
@@ -274,14 +265,9 @@ final class NativeLockScreenManager: ObservableObject {
             finishOperation(operationToken)
         }
         try ensurePreparedMediaDirectoryIsSafe()
-        try ensureServiceCoordinationDirectoryIsSafe()
-        let existingOwnedMediaBytes = try currentOwnedMediaByteCount()
-        let estimatedPreparedMediaBytes = Self.estimatedPreparedMediaBytes(for: item)
+        // The prepared movie and its installed copy exist side by side until the install finishes.
         try requireFreeSpace(
-            Self.installHeadroomBeforePreparation(
-                estimatedPreparedMediaBytes: estimatedPreparedMediaBytes,
-                existingOwnedMediaBytes: existingOwnedMediaBytes
-            ),
+            Self.estimatedPreparedMediaBytes(for: item) * 2 + Self.freeSpaceReserve,
             onVolumeContaining: homeDirectoryURL
         )
 
@@ -331,17 +317,9 @@ final class NativeLockScreenManager: ObservableObject {
 
         let preparedBytes = try [prepared.videoURL, prepared.previewURL].reduce(Int64(0)) {
             partialResult, url in
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            return Self.saturatedAdd(partialResult, Int64(size))
+            partialResult + Int64(try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0)
         }
-        let refreshedOwnedMediaBytes = try currentOwnedMediaByteCount()
-        try requireFreeSpace(
-            Self.installHeadroomAfterPreparation(
-                preparedMediaBytes: preparedBytes,
-                existingOwnedMediaBytes: refreshedOwnedMediaBytes
-            ),
-            onVolumeContaining: wallpaperRootURL
-        )
+        try requireFreeSpace(preparedBytes + Self.freeSpaceReserve, onVolumeContaining: wallpaperRootURL)
 
         try Task.checkCancellation()
         operation = .installing
@@ -357,25 +335,23 @@ final class NativeLockScreenManager: ObservableObject {
             sourceFingerprint: sourceFingerprintAfterPreparation
         )
         let paths = paths
-        let serviceCoordinationDirectoryChain = serviceCoordinationDirectoryChain
         let installation: NativeAerialInstallation
         let verifiedStatus: NativeAerialInstallationStatus
         do {
             let transactionTask = Task.detached(priority: .userInitiated) {
                 try await Self.performWallpaperServiceTransaction(
-                    coordinationDirectoryChain: serviceCoordinationDirectoryChain,
                     verificationFailure: ManagerError.activationCouldNotBeVerified
                 ) {
                     try Task.checkCancellation()
                     return try NativeAerialIntegration(paths: paths).install(
                         asset,
-                        selectionPolicy: selectionPolicy
+                        selectionPolicy: selectionPolicy,
+                        deferringCleanup: true
                     )
-                } verify: { installation, replacedServiceIdentities in
+                } verify: { installation in
                     try await Self.waitForInstalledSelection(
                         paths: paths,
-                        expectedAssetID: installation.assetID,
-                        excluding: replacedServiceIdentities
+                        expectedAssetID: installation.assetID
                     )
                 }
             }
@@ -407,33 +383,22 @@ final class NativeLockScreenManager: ObservableObject {
             progress = 0
             finishOperation(operationToken)
         }
-        try ensureServiceCoordinationDirectoryIsSafe()
-        let existingOwnedMediaBytes = try currentOwnedMediaByteCount()
-        try requireFreeSpace(
-            Self.restoreHeadroom(existingOwnedMediaBytes: existingOwnedMediaBytes),
-            onVolumeContaining: wallpaperRootURL
-        )
 
         progress = 0.1
         preparationPhase = nil
 
         let paths = paths
-        let serviceCoordinationDirectoryChain = serviceCoordinationDirectoryChain
         let result: NativeAerialUninstallResult
         let verifiedStatus: NativeAerialInstallationStatus
         do {
             let transactionTask = Task.detached(priority: .userInitiated) {
                 try await Self.performWallpaperServiceTransaction(
-                    coordinationDirectoryChain: serviceCoordinationDirectoryChain,
                     verificationFailure: ManagerError.restorationCouldNotBeVerified
                 ) {
                     try Task.checkCancellation()
-                    return try NativeAerialIntegration(paths: paths).uninstall()
-                } verify: { _, replacedServiceIdentities in
-                    try await Self.waitForRestoredState(
-                        paths: paths,
-                        excluding: replacedServiceIdentities
-                    )
+                    return try NativeAerialIntegration(paths: paths).uninstall(keepingRecoveryRecords: true)
+                } verify: { _ in
+                    try await Self.waitForRestoredState(paths: paths)
                 }
             }
             let transactionResult = try await withTaskCancellationHandler {
@@ -489,13 +454,6 @@ final class NativeLockScreenManager: ObservableObject {
         try ensureRealDirectoryChain(preparedMediaDirectoryChain)
     }
 
-    private func ensureServiceCoordinationDirectoryIsSafe() throws {
-        guard Self.path(backupURL, isWithin: applicationSupportURL) else {
-            throw ManagerError.unsafePreparedMediaDirectory
-        }
-        try ensureRealDirectoryChain(serviceCoordinationDirectoryChain)
-    }
-
     private func ensureRealDirectoryChain(_ directories: [URL]) throws {
         let descriptor = try Self.openRealDirectoryChain(directories, createMissing: true)
         close(descriptor)
@@ -512,7 +470,7 @@ final class NativeLockScreenManager: ObservableObject {
         ]
     }
 
-    private var serviceCoordinationDirectoryChain: [URL] {
+    private var backupDirectoryChain: [URL] {
         Array(preparedMediaDirectoryChain.dropLast()) + [backupURL]
     }
 
@@ -592,55 +550,7 @@ final class NativeLockScreenManager: ObservableObject {
         }
     }
 
-    private func currentOwnedMediaByteCount() throws -> Int64 {
-        let receiptURL = backupURL.appendingPathComponent("ownership.json")
-        do {
-            switch try Self.fileSystemEntry(at: receiptURL) {
-            case .missing:
-                return 0
-            case .regularFile:
-                break
-            case .directory, .other:
-                throw ManagerError.diskSpaceCouldNotBeMeasured
-            }
-
-            let receipt = try JSONDecoder().decode(
-                NativeAerialDiskReceipt.self,
-                from: Data(contentsOf: receiptURL, options: [.mappedIfSafe])
-            )
-            guard receipt.schemaVersion == 1,
-                receipt.ownerIdentifier == NativeAerialIntegration.ownerIdentifier
-            else {
-                throw ManagerError.diskSpaceCouldNotBeMeasured
-            }
-
-            var mediaURLs = Set<URL>()
-            for record in receipt.allMedia {
-                guard record.isSafe else { throw ManagerError.diskSpaceCouldNotBeMeasured }
-                mediaURLs.insert(
-                    paths.mediaDirectoryURL.appendingPathComponent(record.videoFilename).standardizedFileURL)
-                mediaURLs.insert(
-                    paths.thumbnailDirectoryURL.appendingPathComponent(record.previewFilename).standardizedFileURL)
-            }
-
-            var total: Int64 = 0
-            for mediaURL in mediaURLs {
-                switch try Self.fileSystemEntry(at: mediaURL) {
-                case .missing:
-                    continue
-                case .regularFile(let size):
-                    total = Self.saturatedAdd(total, size)
-                case .directory, .other:
-                    throw ManagerError.diskSpaceCouldNotBeMeasured
-                }
-            }
-            return total
-        } catch is ManagerError {
-            throw ManagerError.diskSpaceCouldNotBeMeasured
-        } catch {
-            throw ManagerError.diskSpaceCouldNotBeMeasured
-        }
-    }
+    private static let freeSpaceReserve: Int64 = 256 * 1_024 * 1_024
 
     nonisolated private static func estimatedPreparedMediaBytes(for item: WallpaperItem) -> Int64 {
         guard let metadata = item.metadata,
@@ -670,398 +580,34 @@ final class NativeLockScreenManager: ObservableObject {
         return Int64(estimatedMovieBytes.rounded(.up))
     }
 
-    nonisolated private static func installHeadroomBeforePreparation(
-        estimatedPreparedMediaBytes: Int64,
-        existingOwnedMediaBytes: Int64
-    ) -> Int64 {
-        // The prepared output remains present while the transaction snapshots old media and stages
-        // its installed copy. A failed transaction can also need a second copy of every old file
-        // while restoring snapshots over still-present originals.
-        saturatedAdd(
-            256 * 1_024 * 1_024,
-            saturatedAdd(
-                saturatedMultiply(estimatedPreparedMediaBytes, by: 2),
-                saturatedMultiply(existingOwnedMediaBytes, by: 2)
-            )
-        )
-    }
-
-    nonisolated private static func installHeadroomAfterPreparation(
-        preparedMediaBytes: Int64,
-        existingOwnedMediaBytes: Int64
-    ) -> Int64 {
-        saturatedAdd(
-            256 * 1_024 * 1_024,
-            saturatedAdd(
-                preparedMediaBytes,
-                saturatedMultiply(existingOwnedMediaBytes, by: 2)
-            )
-        )
-    }
-
-    nonisolated private static func restoreHeadroom(existingOwnedMediaBytes: Int64) -> Int64 {
-        saturatedAdd(
-            256 * 1_024 * 1_024,
-            saturatedMultiply(existingOwnedMediaBytes, by: 2)
-        )
-    }
-
-    nonisolated private static func saturatedAdd(_ lhs: Int64, _ rhs: Int64) -> Int64 {
-        let (result, overflow) = lhs.addingReportingOverflow(rhs)
-        return overflow ? Int64.max : result
-    }
-
-    nonisolated private static func saturatedMultiply(_ value: Int64, by multiplier: Int64) -> Int64 {
-        let (result, overflow) = value.multipliedReportingOverflow(by: multiplier)
-        return overflow ? Int64.max : result
-    }
-
     nonisolated private static func performWallpaperServiceTransaction<Result: Sendable>(
-        coordinationDirectoryChain: [URL],
         verificationFailure: ManagerError,
         mutation: @escaping @Sendable () throws -> Result,
-        verify:
-            @escaping @Sendable (
-                Result,
-                Set<WallpaperServiceIdentity>
-            ) async throws -> NativeAerialInstallationStatus?
+        verify: @escaping @Sendable (Result) async throws -> NativeAerialInstallationStatus?
     ) async throws -> (Result, NativeAerialInstallationStatus) {
-        let lease = try await beginWallpaperServicePause(
-            coordinationDirectoryChain: coordinationDirectoryChain)
-        do {
-            try assertWallpaperServicesRemainStopped(expectedIdentities: lease.targetIdentities)
-            let result = try mutation()
-            guard lease.watchdog.isRunning else {
-                throw ManagerError.wallpaperServiceGuardFailed
-            }
-            try assertWallpaperServicesRemainStopped(expectedIdentities: lease.targetIdentities)
-            let watchdogExitedCleanly = endWallpaperServicePause(lease)
-            let replacedServiceIdentities = lease.targetIdentities
-            // Once the live transaction commits, finish service convergence even if the
-            // initiating UI task is canceled. Reporting cancellation with valid committed
-            // state would leave the UI stale and can provoke an unnecessary retry.
-            let verificationTask = Task.detached(priority: .userInitiated) {
-                try await verify(result, replacedServiceIdentities)
-            }
-            guard let status = try await verificationTask.value else {
-                throw watchdogExitedCleanly
-                    ? verificationFailure
-                    : ManagerError.wallpaperServiceGuardFailed
-            }
-            if !watchdogExitedCleanly {
-                let reason =
-                    lease.watchdog.terminationReason == .exit
-                    ? "exit"
-                    : "signal"
-                DiagnosticsLog.shared.record(
-                    "warning",
-                    "Wallpaper watchdog reported \(reason) status \(lease.watchdog.terminationStatus), but a fresh trusted WallpaperAgent and the committed native state were independently verified."
-                )
-            }
-            lease.releaseCoordinationLock()
-            return (result, status)
-        } catch {
-            let watchdogExitedCleanly = endWallpaperServicePause(lease)
-            let recovered = await recoverWallpaperAgentAfterFailure(
-                excluding: lease.targetIdentities)
-            lease.releaseCoordinationLock()
-            guard watchdogExitedCleanly else {
-                throw ManagerError.wallpaperServiceGuardFailed
-            }
-            guard recovered else { throw ManagerError.wallpaperServiceDidNotRestart }
-            throw error
-        }
+        let result = try mutation()
+        try restartWallpaperServices()
+        // Once the files are committed, finish verifying even if the caller is cancelled.
+        let status = try await Task.detached(priority: .userInitiated) {
+            try await verify(result)
+        }.value
+        guard let status else { throw verificationFailure }
+        return (result, status)
     }
 
-    nonisolated private static func beginWallpaperServicePause(
-        coordinationDirectoryChain: [URL]
-    ) async throws -> WallpaperServicePauseLease {
-        guard
-            let coordinationLock = try await acquireServiceCoordinationLock(
-                directoryChain: coordinationDirectoryChain,
-                waitForExistingOperation: true
-            )
-        else { throw ManagerError.operationInProgress }
-
-        let initialAgents: [WallpaperServiceSnapshot]
-        let initialExtensions: [WallpaperServiceSnapshot]
-        do {
-            initialAgents = try trustedWallpaperServiceSnapshots(named: "WallpaperAgent")
-            initialExtensions = try trustedWallpaperServiceSnapshots(named: "WallpaperAerialsExtension")
-            guard !initialAgents.isEmpty else {
-                throw ManagerError.wallpaperServiceGuardFailed
-            }
-            try Task.checkCancellation()
-        } catch {
-            releaseServiceCoordinationLock(coordinationLock)
-            throw error
-        }
-
-        let targetIdentities = Set((initialAgents + initialExtensions).map(\.identity))
-        let agentProcessIdentifiers = initialAgents.map { String($0.identity.pid) }.joined(separator: " ")
-        let extensionProcessIdentifiers = initialExtensions.map { String($0.identity.pid) }.joined(separator: " ")
-
-        let controlPipe = Pipe()
-        let watchdog = Process()
-        watchdog.executableURL = URL(fileURLWithPath: "/bin/sh")
-        watchdog.arguments = [
-            "-c",
-            wallpaperServiceWatchdogScript,
-            "motionpaper-wallpaper-watchdog",
-            agentProcessIdentifiers,
-            extensionProcessIdentifiers,
-            String(geteuid()),
-        ]
-        watchdog.standardInput = controlPipe
-        // A duplicate of the already-locked descriptor survives in the watchdog as stdout. If the
-        // app crashes, the helper therefore retains serialization until it has killed the frozen
-        // processes and asked launchd for a fresh WallpaperAgent.
-        watchdog.standardOutput = coordinationLock
-        watchdog.standardError = FileHandle.nullDevice
-
-        let lease = WallpaperServicePauseLease(
-            coordinationLock: coordinationLock,
-            watchdog: watchdog,
-            controlPipe: controlPipe,
-            targetIdentities: targetIdentities
-        )
-        do {
-            try watchdog.run()
-            lease.watchdogWasLaunched = true
-            try? controlPipe.fileHandleForReading.close()
-            try await waitForWallpaperServicesToBecomeFrozen(
-                watchdog: watchdog,
-                expectedIdentities: targetIdentities
-            )
-            return lease
-        } catch {
-            _ = endWallpaperServicePause(lease)
-            lease.releaseCoordinationLock()
-            throw error
-        }
-    }
-
-    nonisolated private static func waitForWallpaperServicesToBecomeFrozen(
-        watchdog: Process,
-        expectedIdentities: Set<WallpaperServiceIdentity>
-    ) async throws {
-        var stableSamples = 0
-        for _ in 0..<80 {
-            try Task.checkCancellation()
-            guard watchdog.isRunning else { throw ManagerError.wallpaperServiceGuardFailed }
-            let agents = try trustedWallpaperServiceSnapshots(named: "WallpaperAgent")
-            let extensions = try trustedWallpaperServiceSnapshots(named: "WallpaperAerialsExtension")
-            let snapshots = agents + extensions
-            let identities = Set(snapshots.map(\.identity))
-            if !agents.isEmpty,
-                snapshots.allSatisfy({ $0.status == UInt32(SSTOP) }),
-                identities == expectedIdentities
-            {
-                stableSamples += 1
-                if stableSamples >= 4 { return }
-            } else {
-                stableSamples = 0
-            }
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        throw ManagerError.wallpaperServiceDidNotExit(
-            "WallpaperAgent and WallpaperAerialsExtension")
-    }
-
-    nonisolated private static func assertWallpaperServicesRemainStopped(
-        expectedIdentities: Set<WallpaperServiceIdentity>
-    ) throws {
-        let agents = try trustedWallpaperServiceSnapshots(named: "WallpaperAgent")
-        let extensions = try trustedWallpaperServiceSnapshots(named: "WallpaperAerialsExtension")
-        let snapshots = agents + extensions
-        guard !agents.isEmpty,
-            snapshots.allSatisfy({ $0.status == UInt32(SSTOP) }),
-            Set(snapshots.map(\.identity)) == expectedIdentities
-        else { throw ManagerError.wallpaperServiceGuardFailed }
-    }
-
-    @discardableResult
-    nonisolated private static func endWallpaperServicePause(
-        _ lease: WallpaperServicePauseLease
-    ) -> Bool {
-        guard !lease.pauseHasEnded else { return lease.watchdogExitedCleanly }
-        lease.pauseHasEnded = true
-        try? lease.controlPipe.fileHandleForWriting.close()
-
-        guard lease.watchdogWasLaunched else {
-            lease.watchdogExitedCleanly = false
-            return false
-        }
-
-        for _ in 0..<100 where lease.watchdog.isRunning {
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-        if lease.watchdog.isRunning {
-            lease.watchdog.terminate()
-            for _ in 0..<50 where lease.watchdog.isRunning {
-                Thread.sleep(forTimeInterval: 0.02)
+    /// SIGKILL rather than a polite quit: a quitting agent can save its in-memory selection over
+    /// the one just written.
+    nonisolated private static func restartWallpaperServices() throws {
+        for name in ["WallpaperAerialsExtension", "WallpaperAgent"] {
+            for processIdentifier in try runningProcessIdentifiers(named: name) {
+                kill(processIdentifier, SIGKILL)
             }
         }
-        if lease.watchdog.isRunning {
-            kill(lease.watchdog.processIdentifier, SIGKILL)
-            lease.watchdog.waitUntilExit()
+        // launchd can still be tearing the old agent down; one retry covers that.
+        if (try? kickstartWallpaperAgent()) == nil {
+            Thread.sleep(forTimeInterval: 0.2)
+            try kickstartWallpaperAgent()
         }
-
-        let cleanExit =
-            lease.watchdog.terminationReason == .exit
-            && lease.watchdog.terminationStatus == 0
-        lease.watchdogExitedCleanly = cleanExit
-        if !cleanExit {
-            emergencyRestartWallpaperServices(targetIdentities: lease.targetIdentities)
-        }
-        return cleanExit
-    }
-
-    nonisolated private static func acquireServiceCoordinationLock(
-        directoryChain: [URL],
-        waitForExistingOperation: Bool
-    ) async throws -> FileHandle? {
-        let directoryDescriptor = try openRealDirectoryChain(directoryChain, createMissing: false)
-        defer { close(directoryDescriptor) }
-        let descriptor = openat(
-            directoryDescriptor,
-            ".activation.lock",
-            O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC,
-            0o600
-        )
-        guard descriptor >= 0 else { throw ManagerError.wallpaperServiceGuardFailed }
-        var descriptorOwnershipWasTransferred = false
-        defer {
-            if !descriptorOwnershipWasTransferred {
-                close(descriptor)
-            }
-        }
-
-        var information = stat()
-        guard fstat(descriptor, &information) == 0,
-            information.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
-            information.st_uid == geteuid(),
-            information.st_nlink == 1
-        else {
-            throw ManagerError.wallpaperServiceGuardFailed
-        }
-
-        let deadline = DispatchTime.now().uptimeNanoseconds &+ 12_000_000_000
-        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-            guard errno == EWOULDBLOCK || errno == EAGAIN else {
-                throw ManagerError.wallpaperServiceGuardFailed
-            }
-            guard waitForExistingOperation else {
-                return nil
-            }
-            guard DispatchTime.now().uptimeNanoseconds < deadline else {
-                throw ManagerError.operationInProgress
-            }
-            try Task.checkCancellation()
-            try await Task.sleep(nanoseconds: 100_000_000)
-        }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        descriptorOwnershipWasTransferred = true
-        return handle
-    }
-
-    nonisolated private static func releaseServiceCoordinationLock(_ lock: FileHandle) {
-        _ = flock(lock.fileDescriptor, LOCK_UN)
-        try? lock.close()
-    }
-
-    nonisolated private static let wallpaperServiceWatchdogScript = #"""
-        agent_pids="$1"
-        extension_pids="$2"
-        uid="$3"
-        agent_path="/System/Library/CoreServices/WallpaperAgent.app/Contents/MacOS/WallpaperAgent"
-        extension_path="/System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsExtension"
-        process_matches() {
-            process_id="$1"
-            expected_path="$2"
-            actual_uid=$(/bin/ps -ww -p "$process_id" -o uid= 2>/dev/null | /usr/bin/tr -d '[:space:]')
-            actual_command=$(/bin/ps -ww -p "$process_id" -o command= 2>/dev/null)
-            [ "$actual_uid" = "$uid" ] || return 1
-            case "$actual_command" in
-                "$expected_path"|"$expected_path "*) return 0 ;;
-                *) return 1 ;;
-            esac
-        }
-        validate_processes() {
-            process_ids="$1"
-            expected_path="$2"
-            for process_id in $process_ids; do
-                case "$process_id" in
-                    *[!0-9]*|'') return 72 ;;
-                esac
-                process_matches "$process_id" "$expected_path" || return 73
-            done
-        }
-        stop_processes() {
-            process_ids="$1"
-            expected_path="$2"
-            validate_processes "$process_ids" "$expected_path" || return $?
-            for process_id in $process_ids; do
-                /bin/kill -STOP "$process_id" >/dev/null 2>&1 || return 74
-            done
-        }
-        kill_processes() {
-            process_ids="$1"
-            expected_path="$2"
-            for process_id in $process_ids; do
-                if process_matches "$process_id" "$expected_path"; then
-                    /bin/kill -KILL "$process_id" >/dev/null 2>&1 || :
-                fi
-            done
-            return 0
-        }
-        cleanup() {
-            kill_processes "$extension_pids" "$extension_path"
-            kill_processes "$agent_pids" "$agent_path"
-            # The SIGKILL above can make this demand-managed service respawn before
-            # kickstart runs. Do not kill that fresh replacement a second time.
-            /bin/launchctl kickstart "gui/$uid/com.apple.wallpaper.agent" >/dev/null 2>&1 || {
-                /bin/sleep 0.2
-                /bin/launchctl kickstart "gui/$uid/com.apple.wallpaper.agent" >/dev/null 2>&1
-            }
-        }
-        finish() {
-            operation_status=$?
-            trap - EXIT
-            cleanup_status=0
-            cleanup || cleanup_status=$?
-            if [ "$operation_status" -ne 0 ]; then
-                exit "$operation_status"
-            fi
-            if [ "$cleanup_status" -ne 0 ]; then
-                exit 75
-            fi
-            exit 0
-        }
-        trap finish EXIT
-        trap 'exit 0' HUP INT TERM
-
-        case "$uid" in
-            *[!0-9]*|'') exit 68 ;;
-        esac
-        [ -n "$agent_pids" ] || exit 69
-        stop_processes "$agent_pids" "$agent_path" || exit 70
-        stop_processes "$extension_pids" "$extension_path" || exit 71
-
-        IFS= read -r _ || :
-        exit 0
-        """#
-
-    nonisolated private static func emergencyRestartWallpaperServices(
-        targetIdentities: Set<WallpaperServiceIdentity>
-    ) {
-        for identity in targetIdentities {
-            guard let snapshot = try? trustedWallpaperServiceSnapshot(pid: identity.pid),
-                snapshot.identity == identity
-            else { continue }
-            _ = Darwin.kill(identity.pid, SIGKILL)
-        }
-        try? kickstartWallpaperAgent()
     }
 
     nonisolated private static func kickstartWallpaperAgent() throws {
@@ -1083,111 +629,55 @@ final class NativeLockScreenManager: ObservableObject {
 
     nonisolated private static func waitForInstalledSelection(
         paths: NativeAerialIntegrationPaths,
-        expectedAssetID: String,
-        excluding replacedServiceIdentities: Set<WallpaperServiceIdentity>
+        expectedAssetID: String
     ) async throws -> NativeAerialInstallationStatus? {
         guard
-            let stableAgent = try await waitForStableWallpaperAgent(
-                excluding: replacedServiceIdentities,
-                when: {
-                    (try? NativeAerialIntegration(paths: paths).wallpaperStoreSelectsInstalledAsset())
-                        ?? false
-                })
+            try await waitForWallpaperAgent(until: {
+                (try? NativeAerialIntegration(paths: paths).wallpaperStoreSelectsInstalledAsset()) ?? false
+            })
         else { return nil }
+        // Only now, with the restarted agent holding the new selection, let go of the old asset.
+        try NativeAerialIntegration(paths: paths).finishInstall()
         let status = try NativeAerialIntegration(paths: paths).currentInstallation()
-        let liveAgent = try trustedWallpaperServiceSnapshot(pid: stableAgent.pid)
         guard status.state == .active,
             status.wallpaperStoreSelectsAsset,
-            status.assetID == expectedAssetID,
-            liveAgent?.identity == stableAgent,
-            liveAgent?.status != UInt32(SSTOP)
+            status.assetID == expectedAssetID
         else { return nil }
         return status
     }
 
     nonisolated private static func waitForRestoredState(
-        paths: NativeAerialIntegrationPaths,
-        excluding replacedServiceIdentities: Set<WallpaperServiceIdentity>
+        paths: NativeAerialIntegrationPaths
     ) async throws -> NativeAerialInstallationStatus? {
         guard
-            let stableAgent = try await waitForStableWallpaperAgent(
-                excluding: replacedServiceIdentities,
-                when: {
-                    (try? NativeAerialIntegration(paths: paths).currentInstallation().state)
-                        == .notInstalled
-                })
+            try await waitForWallpaperAgent(until: {
+                (try? NativeAerialIntegration(paths: paths).liveStateIsCleared()) ?? false
+            })
         else { return nil }
+        // Only now, with the restarted agent off Motionpaper's asset, drop the backups and receipt.
+        try NativeAerialIntegration(paths: paths).finishUninstall()
         let status = try NativeAerialIntegration(paths: paths).currentInstallation()
-        let liveAgent = try trustedWallpaperServiceSnapshot(pid: stableAgent.pid)
-        guard status.state == .notInstalled,
-            status.assetID == nil,
-            !status.wallpaperStoreSelectsAsset,
-            liveAgent?.identity == stableAgent,
-            liveAgent?.status != UInt32(SSTOP)
-        else { return nil }
+        guard status.state == .notInstalled, !status.wallpaperStoreSelectsAsset else { return nil }
         return status
     }
 
-    nonisolated private static func waitForStableWallpaperAgent(
-        excluding excludedIdentities: Set<WallpaperServiceIdentity> = [],
-        when condition: @escaping @Sendable () -> Bool
-    ) async throws -> WallpaperServiceIdentity? {
-        var stableCandidates = Set<WallpaperServiceIdentity>()
-        var consecutiveStableSamples = 0
+    /// Waits up to eight seconds for a running WallpaperAgent and `condition` to hold across five
+    /// samples a quarter second apart (one second), long enough for a restarted agent to have
+    /// rewritten its store if it was going to.
+    nonisolated private static func waitForWallpaperAgent(
+        until condition: @escaping @Sendable () -> Bool
+    ) async throws -> Bool {
+        var consecutiveSamples = 0
         for _ in 0..<32 {
-            try Task.checkCancellation()
-            let agents = try trustedWallpaperServiceSnapshots(named: "WallpaperAgent")
-            let extensions = try trustedWallpaperServiceSnapshots(named: "WallpaperAerialsExtension")
-            let currentIdentities = Set((agents + extensions).map(\.identity))
-            let candidates = Set(
-                agents
-                    .filter { $0.status != UInt32(SSTOP) }
-                    .map(\.identity)
-            ).subtracting(excludedIdentities)
-            if currentIdentities.isDisjoint(with: excludedIdentities),
-                condition(),
-                !candidates.isEmpty
-            {
-                if consecutiveStableSamples == 0 {
-                    stableCandidates = candidates
-                    consecutiveStableSamples = 1
-                } else {
-                    stableCandidates.formIntersection(candidates)
-                    if stableCandidates.isEmpty {
-                        stableCandidates = candidates
-                        consecutiveStableSamples = 1
-                    } else {
-                        consecutiveStableSamples += 1
-                    }
-                }
-                if consecutiveStableSamples >= 4 {
-                    return stableCandidates.first
-                }
+            if try !runningProcessIdentifiers(named: "WallpaperAgent").isEmpty, condition() {
+                consecutiveSamples += 1
+                if consecutiveSamples >= 5 { return true }
             } else {
-                stableCandidates.removeAll()
-                consecutiveStableSamples = 0
+                consecutiveSamples = 0
             }
             try await Task.sleep(nanoseconds: 250_000_000)
         }
-        return nil
-    }
-
-    nonisolated private static func recoverWallpaperAgentAfterFailure(
-        excluding replacedServiceIdentities: Set<WallpaperServiceIdentity>
-    ) async -> Bool {
-        let recovered = await Task.detached(priority: .utility) {
-            (try? await waitForStableWallpaperAgent(
-                excluding: replacedServiceIdentities,
-                when: { true }
-            )) != nil
-        }.value
-        if !recovered {
-            DiagnosticsLog.shared.record(
-                "error",
-                "WallpaperAgent did not return to a stable running state after a native operation failed"
-            )
-        }
-        return recovered
+        return false
     }
 
     nonisolated private static func runningProcessIdentifiers(named name: String) throws -> Set<pid_t> {
@@ -1217,83 +707,6 @@ final class NativeLockScreenManager: ObservableObject {
             identifiers.insert(identifier)
         }
         return identifiers
-    }
-
-    nonisolated private static func trustedWallpaperServiceSnapshots(
-        named name: String
-    ) throws -> [WallpaperServiceSnapshot] {
-        let expectedPath: String
-        switch name {
-        case "WallpaperAgent":
-            expectedPath =
-                "/System/Library/CoreServices/WallpaperAgent.app/Contents/MacOS/WallpaperAgent"
-        case "WallpaperAerialsExtension":
-            expectedPath =
-                "/System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsExtension"
-        default:
-            throw ManagerError.wallpaperServiceGuardFailed
-        }
-
-        return try runningProcessIdentifiers(named: name).compactMap { identifier in
-            guard let snapshot = try trustedWallpaperServiceSnapshot(pid: identifier) else {
-                return nil
-            }
-            guard snapshot.identity.executablePath == expectedPath else {
-                throw ManagerError.wallpaperServiceGuardFailed
-            }
-            return snapshot
-        }
-    }
-
-    nonisolated private static func trustedWallpaperServiceSnapshot(
-        pid: pid_t
-    ) throws -> WallpaperServiceSnapshot? {
-        var information = proc_bsdinfo()
-        let bytesRead = withUnsafeMutablePointer(to: &information) { pointer in
-            proc_pidinfo(
-                pid,
-                PROC_PIDTBSDINFO,
-                0,
-                pointer,
-                Int32(MemoryLayout<proc_bsdinfo>.size)
-            )
-        }
-        guard bytesRead == Int32(MemoryLayout<proc_bsdinfo>.size) else {
-            if kill(pid, 0) != 0, errno == ESRCH { return nil }
-            throw ManagerError.wallpaperServiceInspectionFailed(Int32(errno))
-        }
-        guard information.pbi_uid == geteuid() else {
-            throw ManagerError.wallpaperServiceGuardFailed
-        }
-
-        var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        let pathLength = pathBuffer.withUnsafeMutableBufferPointer { buffer in
-            proc_pidpath(pid, buffer.baseAddress, UInt32(buffer.count))
-        }
-        guard pathLength > 0 else {
-            if kill(pid, 0) != 0, errno == ESRCH { return nil }
-            throw ManagerError.wallpaperServiceInspectionFailed(Int32(errno))
-        }
-        let executablePath = pathBuffer.withUnsafeBufferPointer { buffer in
-            String(cString: buffer.baseAddress!)
-        }
-        let allowedPaths: Set<String> = [
-            "/System/Library/CoreServices/WallpaperAgent.app/Contents/MacOS/WallpaperAgent",
-            "/System/Library/ExtensionKit/Extensions/WallpaperAerialsExtension.appex/Contents/MacOS/WallpaperAerialsExtension",
-        ]
-        guard allowedPaths.contains(executablePath) else {
-            throw ManagerError.wallpaperServiceGuardFailed
-        }
-
-        return WallpaperServiceSnapshot(
-            identity: WallpaperServiceIdentity(
-                pid: pid,
-                startSeconds: information.pbi_start_tvsec,
-                startMicroseconds: information.pbi_start_tvusec,
-                executablePath: executablePath
-            ),
-            status: information.pbi_status
-        )
     }
 
     nonisolated private static func currentOperatingSystemBuild() -> String? {
@@ -1447,89 +860,6 @@ final class NativeLockScreenManager: ObservableObject {
         }
     }
 
-    nonisolated private static func fileSystemEntry(at url: URL) throws -> FileSystemEntry {
-        var information = stat()
-        guard lstat(url.path, &information) == 0 else {
-            if errno == ENOENT { return .missing }
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-        }
-        let type = information.st_mode & mode_t(S_IFMT)
-        if type == mode_t(S_IFDIR) { return .directory }
-        if type == mode_t(S_IFREG) { return .regularFile(size: max(0, information.st_size)) }
-        return .other
-    }
-
-    private enum FileSystemEntry {
-        case missing
-        case directory
-        case regularFile(size: Int64)
-        case other
-    }
-}
-
-private struct WallpaperServiceIdentity: Hashable, Sendable {
-    let pid: pid_t
-    let startSeconds: UInt64
-    let startMicroseconds: UInt64
-    let executablePath: String
-}
-
-private struct WallpaperServiceSnapshot {
-    let identity: WallpaperServiceIdentity
-    let status: UInt32
-}
-
-private final class WallpaperServicePauseLease: @unchecked Sendable {
-    private var coordinationLock: FileHandle?
-    let watchdog: Process
-    let controlPipe: Pipe
-    let targetIdentities: Set<WallpaperServiceIdentity>
-    var watchdogWasLaunched = false
-    var pauseHasEnded = false
-    var watchdogExitedCleanly = false
-
-    init(
-        coordinationLock: FileHandle,
-        watchdog: Process,
-        controlPipe: Pipe,
-        targetIdentities: Set<WallpaperServiceIdentity>
-    ) {
-        self.coordinationLock = coordinationLock
-        self.watchdog = watchdog
-        self.controlPipe = controlPipe
-        self.targetIdentities = targetIdentities
-    }
-
-    func releaseCoordinationLock() {
-        guard let coordinationLock else { return }
-        self.coordinationLock = nil
-        _ = flock(coordinationLock.fileDescriptor, LOCK_UN)
-        try? coordinationLock.close()
-    }
-
-    deinit {
-        try? controlPipe.fileHandleForWriting.close()
-        releaseCoordinationLock()
-    }
-}
-
-private struct NativeAerialDiskReceipt: Decodable {
-    let schemaVersion: Int
-    let ownerIdentifier: String
-    let assetID: String
-    let videoFilename: String
-    let previewFilename: String
-    let pendingCleanup: [NativeAerialDiskMediaRecord]?
-
-    var allMedia: [NativeAerialDiskMediaRecord] {
-        [
-            NativeAerialDiskMediaRecord(
-                assetID: assetID,
-                videoFilename: videoFilename,
-                previewFilename: previewFilename
-            )
-        ] + (pendingCleanup ?? [])
-    }
 }
 
 private struct NativeWallpaperSourceFingerprintPayload: Encodable {
@@ -1548,20 +878,4 @@ private struct NativeWallpaperLiveFileIdentity: Encodable {
     let modificationNanoseconds: Int64
     let statusChangeSeconds: Int
     let statusChangeNanoseconds: Int64
-}
-
-private struct NativeAerialDiskMediaRecord: Decodable {
-    let assetID: String
-    let videoFilename: String
-    let previewFilename: String
-
-    var isSafe: Bool {
-        UUID(uuidString: assetID) != nil
-            && videoFilename == "\(assetID).mov"
-            && previewFilename == "\(assetID).png"
-            && URL(fileURLWithPath: videoFilename).lastPathComponent == videoFilename
-            && URL(fileURLWithPath: previewFilename).lastPathComponent == previewFilename
-            && !videoFilename.hasPrefix(".")
-            && !previewFilename.hasPrefix(".")
-    }
 }

@@ -37,7 +37,7 @@ Motionpaper writes native-integration state only inside the signed-in user's hom
 │   ├── Index.original.plist
 │   ├── ownership.json
 │   ├── .lifecycle.lock
-│   └── .transaction*        # present only while committing or recovering
+│   └── .staging-*           # present only while a file is being written
 └── Prepared/
     ├── Motionpaper-Aerial-<uuid>.mov / .png
     └── .motionpaper-<uuid>.encoding.mov / .preview.png
@@ -66,9 +66,9 @@ Motionpaper makes these scoped changes:
 2. It installs the prepared, video-only HEVC movie and its PNG preview under a fresh asset UUID. A fresh UUID avoids stale `WallpaperAgent` caches when the selected video changes.
 3. It changes the `AllSpacesAndDisplays` and `SystemDefault` selections in `Store/Index.plist` to a private `Type = linked` entry whose provider is `com.apple.wallpaper.choice.aerials` and whose configuration names that asset UUID. On the audited Tahoe schema, those primary nodes contain both the desktop and Idle/screen-saver choices, so the currently selected screen saver is temporarily replaced too.
 4. It clears per-display and per-Space wallpaper overrides while the linked selection is active. This is what makes one native asset apply globally, but it also means any existing per-display or per-Space macOS wallpaper choices are temporarily replaced.
-5. During activation and restore, it launches an independent watchdog, briefly sends `SIGSTOP` to the current user's `WallpaperAgent` and `WallpaperAerialsExtension`, commits while they cannot flush stale state, then sends `SIGKILL` only to those frozen identities and makes a non-forcing request for `WallpaperAgent` to run. The watchdog owns the cleanup path and service lock, so it still performs that cleanup if Motionpaper exits or crashes during the write. Motionpaper reports success only after independently verifying a different trusted agent and the expected committed state; a demand-driven respawn is accepted. A short wallpaper flash is possible. No executable is modified.
+5. After writing the files, it sends `SIGKILL` to the current user's `WallpaperAgent` and `WallpaperAerialsExtension` and asks launchd to start `WallpaperAgent` again, so the agent reloads from disk instead of saving its old in-memory selection over the new one. Motionpaper reports success only after a running agent has kept the expected selection for a full second, and only then deletes the superseded asset (on update) or the backups and receipt (on restore). If the agent rewrote the store in the moment between the write and the restart, that check fails and those records are still there to restore from. A short wallpaper flash is possible. No executable is modified.
 6. After activation, Motionpaper does not observe lock-state events, intercept lock input, or restart wallpaper processes during lock and unlock. macOS owns the selected Aerial's presentation lifecycle.
-7. While the native selection remains active, changing Motionpaper's all-display wallpaper automatically prepares and installs a fresh native copy. A source fingerprint lets Motionpaper resume that synchronization after relaunch without re-encoding an already-current copy every time. The automatic update uses the same validation, free-space, transaction, and fresh-agent plus committed-state checks and stops if macOS now contains a newer wallpaper or per-display override.
+7. While the native selection remains active, changing Motionpaper's all-display wallpaper automatically prepares and installs a fresh native copy. A source fingerprint lets Motionpaper resume that synchronization after relaunch without re-encoding an already-current copy every time. The automatic update uses the same validation, free-space, rollback, and restart-and-verify checks and stops if macOS now contains a newer wallpaper or per-display override.
 
 The native integration therefore changes the real system wallpaper underneath Motionpaper's desktop windows. While it is active, quitting Motionpaper may reveal the registered Aerial rather than the wallpaper that was selected before activation.
 
@@ -89,7 +89,7 @@ For a procedural source, Motionpaper renders exactly one mathematical loop from 
 
 The temporal-layer check is required for lifecycle safety, not visual quality. On the audited Tahoe build, a movie without that metadata can play on the first lock, fail when the session unlocks, and leave Apple's Aerial player unable to start on later locks. Motionpaper inspects every compressed output sample and refuses activation unless the complete hierarchy is present.
 
-Before encoding, Motionpaper makes a conservative free-space estimate from the video's dimensions, frame rate, and duration. After encoding, it checks the exact prepared size plus the existing installation, transaction snapshots, rollback headroom, and a 256 MB reserve before touching the live files. Restore performs the corresponding snapshot-and-rollback capacity check. An encode or capacity failure occurs before the live manifest or wallpaper store is changed.
+Before encoding, Motionpaper makes a conservative free-space estimate from the video's dimensions, frame rate, and duration. After encoding, it checks for the exact prepared size plus a 256 MB reserve before touching the live files. An encode or capacity failure occurs before the live manifest or wallpaper store is changed.
 
 ## Transaction and ownership rules
 
@@ -98,7 +98,7 @@ Native integration must fail closed. The filesystem operation follows these inva
 1. Validate all source and destination paths, reject symbolic links or unexpected file types, and parse the current manifest and store.
 2. Preserve the original manifest and store before the first live mutation.
 3. Write an ownership receipt before changing Apple's per-user data, then stage media and validated replacements.
-4. Replace files atomically. If a filesystem step fails before commit, attempt to roll back every path involved in that operation. If rollback itself cannot complete, preserve the receipt and marked transaction workspace and report the combined failure instead of claiming recovery.
+4. Replace files atomically. If a step fails before the new manifest and store are both written, put back the original bytes of every small file it touched (kept in memory) and delete any media it copied. Cleanup after that point (removing superseded media, backups, or the receipt) is not rolled back: the receipt still lists what is left, and the next install or restore finishes it. If rollback itself fails, report both failures instead of claiming recovery.
 5. Never overwrite a manifest entry, media file, or backup that Motionpaper cannot prove it owns.
 6. On a wallpaper change, mint a new asset UUID and remove only the superseded, hash-verified Motionpaper media.
 
@@ -106,7 +106,7 @@ An interrupted operation may be reported as **Needs Repair** on the next launch.
 
 The transaction and fault-injection suite models filesystem errors and process interruption. It does not establish crash-consistent persistence across sudden power loss, so that stronger guarantee is not claimed.
 
-After commit, Motionpaper ends the pause and independently requires both a fresh trusted `WallpaperAgent` (excluding the frozen identities) and the expected committed native state. A non-clean watchdog result is logged as a warning if those authoritative checks pass. Failure of either authoritative check leaves a receipt-backed, recoverable installation rather than silently reverting files while a wallpaper process may be reading them. Refresh status, then use Re-enable or Restore Previous Wallpaper.
+After commit, Motionpaper restarts the wallpaper agent and requires the expected native state to hold. A failed check leaves a receipt-backed, recoverable installation rather than silently reverting files while a wallpaper process may be reading them. Refresh status, then use Re-enable or Restore Previous Wallpaper.
 
 ## Disable and restore behavior
 

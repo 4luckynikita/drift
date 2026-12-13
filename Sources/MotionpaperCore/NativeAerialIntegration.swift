@@ -39,22 +39,6 @@ public struct NativeAerialIntegrationPaths: Sendable {
             .appendingPathComponent("thumbnails", isDirectory: true)
         self.backupDirectoryURL = backupDirectoryURL
     }
-
-    public init(
-        wallpaperRootURL: URL,
-        manifestURL: URL,
-        wallpaperStoreURL: URL,
-        mediaDirectoryURL: URL,
-        thumbnailDirectoryURL: URL,
-        backupDirectoryURL: URL
-    ) {
-        self.wallpaperRootURL = wallpaperRootURL
-        self.manifestURL = manifestURL
-        self.wallpaperStoreURL = wallpaperStoreURL
-        self.mediaDirectoryURL = mediaDirectoryURL
-        self.thumbnailDirectoryURL = thumbnailDirectoryURL
-        self.backupDirectoryURL = backupDirectoryURL
-    }
 }
 
 public struct NativeAerialAsset: Sendable {
@@ -152,7 +136,6 @@ public enum NativeAerialIntegrationError: LocalizedError {
     case operationInProgress
     case wallpaperSelectionChanged
     case mixedWallpaperSelection(String)
-    case recoveryRequired(URL)
     case unsafePathConfiguration(String)
     case ownershipCollision(String)
     case rollbackFailed(operation: String, rollback: String)
@@ -179,8 +162,6 @@ public enum NativeAerialIntegrationError: LocalizedError {
             "The macOS wallpaper selection changed after Motionpaper activated it. Automatic sync was cancelled."
         case .mixedWallpaperSelection(let key):
             "Motionpaper found both its native wallpaper and a newer wallpaper choice inside \(key). To preserve that newer choice, select one normal macOS wallpaper on every display and Space, then retry Restore Previous Wallpaper. No files were changed."
-        case .recoveryRequired(let url):
-            "A previous native-wallpaper operation could not be rolled back completely. Motionpaper preserved its recovery snapshots at \(url.path) and will not make another change automatically. Keep the Native Lock Screen backup folder intact and export diagnostics before filing an issue."
         case .unsafePathConfiguration(let reason):
             "Motionpaper refused an unsafe native-wallpaper path configuration: \(reason)"
         case .ownershipCollision(let description):
@@ -205,11 +186,7 @@ public final class NativeAerialIntegration {
     private static let wallpaperStoreBackupName = "Index.original.plist"
     private static let ownershipReceiptName = "ownership.json"
     private static let lifecycleLockName = ".lifecycle.lock"
-    fileprivate static let transactionDirectoryName = ".transaction"
-    fileprivate static let transactionPreparingPrefix = ".transaction.prepare-"
-    fileprivate static let transactionReclaimPrefix = ".transaction.reclaim-"
-    fileprivate static let transactionMarkerPrefix = ".transaction.marker-"
-    fileprivate static let transactionRecoveryMarkerName = ".recovery-required"
+    private static let stagingPrefix = ".staging-"
 
     private let paths: NativeAerialIntegrationPaths
     private let fileManager: FileManager
@@ -232,9 +209,13 @@ public final class NativeAerialIntegration {
     }
 
     @discardableResult
+    /// With `deferringCleanup`, the superseded asset stays recorded in the receipt until
+    /// `finishInstall()`, so a restarted WallpaperAgent that brings the old selection back can
+    /// still be restored from.
     public func install(
         _ asset: NativeAerialAsset,
-        selectionPolicy: NativeAerialInstallSelectionPolicy = .replaceCurrentSelection
+        selectionPolicy: NativeAerialInstallSelectionPolicy = .replaceCurrentSelection,
+        deferringCleanup: Bool = false
     ) throws -> NativeAerialInstallation {
         try validateConfiguredPaths()
         try validatePreparedMedia(asset)
@@ -245,10 +226,7 @@ public final class NativeAerialIntegration {
             fileManager: fileManager
         )
         defer { lifecycleLock.release() }
-        try NativeAerialFileTransaction.removeAbandonedSnapshot(
-            at: paths.backupDirectoryURL.appendingPathComponent(Self.transactionDirectoryName),
-            fileManager: fileManager
-        )
+        removeLeftoverStagingFiles()
 
         let manifestData = try readRequiredRegularFile(at: paths.manifestURL)
         var manifest = try parseManifest(manifestData)
@@ -299,13 +277,6 @@ public final class NativeAerialIntegration {
         let installationIdentifier = existingReceipt?.installationIdentifier ?? UUID().uuidString.uppercased()
         let manifestBackupDigest = existingReceipt?.manifestBackupSHA256 ?? digest(of: manifestData)
         let storeBackupDigest = existingReceipt?.wallpaperStoreBackupSHA256 ?? digest(of: storeData)
-        let sameAssetRecords = (existingReceipt?.allMedia ?? []).filter { $0.assetID == assetID }
-        let previousVideoDigests = Set(sameAssetRecords.flatMap(\.allowedVideoDigests))
-            .subtracting([videoDigest])
-            .sorted()
-        let previousPreviewDigests = Set(sameAssetRecords.flatMap(\.allowedPreviewDigests))
-            .subtracting([previewDigest])
-            .sorted()
         var seenPendingAssetIDs = Set<String>()
         let pendingCleanup = (existingReceipt?.allMedia ?? []).filter { record in
             record.assetID != assetID && seenPendingAssetIDs.insert(record.assetID).inserted
@@ -322,26 +293,11 @@ public final class NativeAerialIntegration {
             manifestBackupSHA256: manifestBackupDigest,
             wallpaperStoreBackupSHA256: storeBackupDigest,
             sourceFingerprint: asset.sourceFingerprint,
-            previousVideoSHA256: previousVideoDigests,
-            previousPreviewSHA256: previousPreviewDigests,
-            pendingCleanup: pendingCleanup
-        )
-        let finalizedReceipt = NativeAerialOwnershipReceipt(
-            schemaVersion: receipt.schemaVersion,
-            ownerIdentifier: receipt.ownerIdentifier,
-            installationIdentifier: receipt.installationIdentifier,
-            assetID: receipt.assetID,
-            videoFilename: receipt.videoFilename,
-            previewFilename: receipt.previewFilename,
-            videoSHA256: receipt.videoSHA256,
-            previewSHA256: receipt.previewSHA256,
-            manifestBackupSHA256: receipt.manifestBackupSHA256,
-            wallpaperStoreBackupSHA256: receipt.wallpaperStoreBackupSHA256,
-            sourceFingerprint: receipt.sourceFingerprint,
             previousVideoSHA256: [],
             previousPreviewSHA256: [],
-            pendingCleanup: []
+            pendingCleanup: pendingCleanup
         )
+        let finalizedReceipt = receipt.finalized()
 
         try updateManifest(
             &manifest,
@@ -363,24 +319,19 @@ public final class NativeAerialIntegration {
         let manifestBackupURL = paths.backupDirectoryURL.appendingPathComponent(Self.manifestBackupName)
         let storeBackupURL = paths.backupDirectoryURL.appendingPathComponent(Self.wallpaperStoreBackupName)
         let receiptURL = paths.backupDirectoryURL.appendingPathComponent(Self.ownershipReceiptName)
-        var targets = [
-            // Snapshot the receipt first so reverse-order rollback restores/removes this recovery
-            // anchor only after every live store, backup, and media target is back in place.
-            receiptURL,
+        // Installs always use a fresh asset ID, so the media destinations do not exist yet and
+        // rolling them back means deleting them. Everything else is small enough to keep in memory.
+        // Restored in this order: live files first, the original backups after them and the
+        // receipt last, so an interrupted rollback never loses its recovery baseline.
+        let originals = try snapshotOriginals(of: [
             paths.manifestURL,
             paths.wallpaperStoreURL,
             installedVideoURL,
             installedPreviewURL,
             manifestBackupURL,
             storeBackupURL,
-        ]
-        targets.append(contentsOf: oldMediaURLs)
-
-        let transaction = try NativeAerialFileTransaction(
-            targets: targets,
-            snapshotRootURL: paths.backupDirectoryURL,
-            fileManager: fileManager
-        )
+            receiptURL,
+        ])
         do {
             if backups != .complete {
                 try checkpoint(.writeManifestBackup)
@@ -401,17 +352,14 @@ public final class NativeAerialIntegration {
             try atomicallyWrite(updatedManifestData, to: paths.manifestURL, preservingExistingMetadata: true)
             try checkpoint(.writeWallpaperStore)
             try atomicallyWrite(updatedStoreData, to: paths.wallpaperStoreURL, preservingExistingMetadata: true)
-            for oldMediaURL in oldMediaURLs {
-                try checkpoint(.removeSupersededMedia)
-                try removeRegularFileIfPresent(at: oldMediaURL)
-            }
-            if receipt.requiresFinalization {
-                try checkpoint(.finalizeOwnershipReceipt)
-                try atomicallyWrite(finalizedReceiptData, to: receiptURL)
-            }
-            transaction.commit()
         } catch {
-            try rollback(transaction, after: error)
+            try restore(originals, after: error)
+        }
+
+        // The new wallpaper is live. Removing the superseded media is cleanup: if it fails, the
+        // receipt keeps listing it and the next install or restore finishes the job.
+        if receipt.requiresFinalization, !deferringCleanup {
+            try removeSupersededMedia(oldMediaURLs, finalizedReceipt: finalizedReceiptData)
         }
 
         return NativeAerialInstallation(
@@ -421,8 +369,11 @@ public final class NativeAerialIntegration {
         )
     }
 
+    /// With `keepingRecoveryRecords`, the receipt and original backups survive until
+    /// `finishUninstall()`, so a restarted WallpaperAgent that brings Motionpaper's selection back
+    /// can still be restored from.
     @discardableResult
-    public func uninstall() throws -> NativeAerialUninstallResult {
+    public func uninstall(keepingRecoveryRecords: Bool = false) throws -> NativeAerialUninstallResult {
         try validateConfiguredPaths()
         let lifecycleLock = try NativeAerialLifecycleLock(
             url: paths.backupDirectoryURL.appendingPathComponent(Self.lifecycleLockName),
@@ -431,10 +382,7 @@ public final class NativeAerialIntegration {
             fileManager: fileManager
         )
         defer { lifecycleLock.release() }
-        try NativeAerialFileTransaction.removeAbandonedSnapshot(
-            at: paths.backupDirectoryURL.appendingPathComponent(Self.transactionDirectoryName),
-            fileManager: fileManager
-        )
+        removeLeftoverStagingFiles()
         guard let receipt = try loadOwnershipReceiptIfPresent() else {
             return NativeAerialUninstallResult(removedInstallation: false, restoredWallpaperSelection: false)
         }
@@ -484,21 +432,7 @@ public final class NativeAerialIntegration {
 
         let updatedManifestData = try serializeManifest(manifest)
         let updatedStoreData = try serializeWallpaperStore(wallpaperStore)
-        let receiptURL = paths.backupDirectoryURL.appendingPathComponent(Self.ownershipReceiptName)
-        let manifestBackupURL = paths.backupDirectoryURL.appendingPathComponent(Self.manifestBackupName)
-        let targets =
-            [
-                receiptURL,
-                paths.manifestURL,
-                paths.wallpaperStoreURL,
-                manifestBackupURL,
-                backupStoreURL,
-            ] + ownedMedia
-        let transaction = try NativeAerialFileTransaction(
-            targets: targets,
-            snapshotRootURL: paths.backupDirectoryURL,
-            fileManager: fileManager
-        )
+        let originals = try snapshotOriginals(of: [paths.manifestURL, paths.wallpaperStoreURL])
         do {
             try checkpoint(.writeManifest)
             try atomicallyWrite(updatedManifestData, to: paths.manifestURL, preservingExistingMetadata: true)
@@ -506,20 +440,19 @@ public final class NativeAerialIntegration {
                 try checkpoint(.writeWallpaperStore)
                 try atomicallyWrite(updatedStoreData, to: paths.wallpaperStoreURL, preservingExistingMetadata: true)
             }
-            for mediaURL in ownedMedia {
-                try checkpoint(.removeOwnedMedia)
-                try removeRegularFileIfPresent(at: mediaURL)
-            }
-            try checkpoint(.removeActiveBackups)
-            try removeRegularFileIfPresent(at: manifestBackupURL)
-            try removeRegularFileIfPresent(at: backupStoreURL)
-            // Keep the receipt until every other owned artifact is gone. A process death during
-            // uninstall therefore leaves enough ownership data for the next launch to finish.
-            try checkpoint(.removeOwnershipReceipt)
-            try removeRegularFileIfPresent(at: receiptURL)
-            transaction.commit()
         } catch {
-            try rollback(transaction, after: error)
+            try restore(originals, after: error)
+        }
+
+        // The live catalog and selection no longer reference Motionpaper. If deleting what's left
+        // fails, the receipt survives and the next restore recognizes the cleared live state and
+        // finishes the job.
+        for mediaURL in ownedMedia {
+            try checkpoint(.removeOwnedMedia)
+            try removeRegularFileIfPresent(at: mediaURL)
+        }
+        if !keepingRecoveryRecords {
+            try finishInterruptedUninstall()
         }
 
         return NativeAerialUninstallResult(
@@ -595,10 +528,9 @@ public final class NativeAerialIntegration {
             selectionStateIsHealthy = generatedSelectionMatches || cleanlyDeselected
         }
         let backupsAreComplete = (try? validateBackupState(expectedBy: receipt)) == .complete
-        let transactionWorkspaceIsAbsent = !hasTransactionWorkspace()
         let state: NativeAerialInstallationState =
             manifestIsOwned && mediaIsOwned && selectionStateIsHealthy && backupsAreComplete
-                && !receipt.requiresFinalization && transactionWorkspaceIsAbsent
+                && !receipt.requiresFinalization
             ? .active : .needsRepair
         return NativeAerialInstallationStatus(
             state: state,
@@ -607,7 +539,6 @@ public final class NativeAerialIntegration {
             sourceFingerprint: receipt.sourceFingerprint,
             assetDroppedByCatalogRefresh: state == .needsRepair && manifestHasNoMotionpaperEntries
                 && generatedSelectionMatches && backupsAreComplete && !receipt.requiresFinalization
-                && transactionWorkspaceIsAbsent
         )
     }
 
@@ -618,13 +549,79 @@ public final class NativeAerialIntegration {
         let lifecycleLock = try readLifecycleLockIfPresent()
         defer { lifecycleLock?.release() }
         guard let receipt = try loadOwnershipReceiptIfPresent() else { return false }
-        guard !receipt.requiresFinalization, !hasTransactionWorkspace() else { return false }
         let data = try readRequiredRegularFile(at: paths.wallpaperStoreURL)
         let store = try parseWallpaperStore(data)
         return ["AllSpacesAndDisplays", "SystemDefault"].allSatisfy { key in
             guard let value = store[key] else { return false }
             return wallpaperTree(value, references: receipt.assetID)
         }
+    }
+}
+
+extension NativeAerialIntegration {
+    /// Removes the superseded asset an install deferred, once the live selection no longer
+    /// references it.
+    public func finishInstall() throws {
+        try validateConfiguredPaths()
+        let lifecycleLock = try NativeAerialLifecycleLock(
+            url: paths.backupDirectoryURL.appendingPathComponent(Self.lifecycleLockName),
+            exclusive: true,
+            createIfMissing: true,
+            fileManager: fileManager
+        )
+        defer { lifecycleLock.release() }
+        guard let receipt = try loadOwnershipReceiptIfPresent(), receipt.requiresFinalization else { return }
+        let retiredAssetIDs = receipt.ownedAssetIDs.subtracting([receipt.assetID])
+        let store = try parseWallpaperStore(try readRequiredRegularFile(at: paths.wallpaperStoreURL))
+        let retiredAssetIsSelected = ["AllSpacesAndDisplays", "SystemDefault", "Displays", "Spaces"].contains {
+            guard let value = store[$0] else { return false }
+            return retiredAssetIDs.contains { wallpaperTree(value, references: $0) }
+        }
+        guard !retiredAssetIsSelected else { throw NativeAerialIntegrationError.wallpaperSelectionChanged }
+        try validateOwnedMedia(receipt)
+        try removeSupersededMedia(
+            try mediaURLs(for: receipt.pendingCleanup),
+            finalizedReceipt: try serializeReceipt(receipt.finalized()))
+    }
+
+    /// Whether the live catalog and wallpaper selection no longer reference anything Motionpaper
+    /// owns. True when nothing is installed.
+    public func liveStateIsCleared() throws -> Bool {
+        try validateConfiguredPaths()
+        guard let receipt = try loadOwnershipReceiptIfPresent() else { return true }
+        let manifest = try parseManifest(try readRequiredRegularFile(at: paths.manifestURL))
+        let store = try parseWallpaperStore(try readRequiredRegularFile(at: paths.wallpaperStoreURL))
+        return try uninstallLiveStateIsCleared(manifest: manifest, wallpaperStore: store, receipt: receipt)
+    }
+
+    /// Deletes the backups and receipt an uninstall kept, once the live state is confirmed clear.
+    public func finishUninstall() throws {
+        try validateConfiguredPaths()
+        let lifecycleLock = try NativeAerialLifecycleLock(
+            url: paths.backupDirectoryURL.appendingPathComponent(Self.lifecycleLockName),
+            exclusive: true,
+            createIfMissing: true,
+            fileManager: fileManager
+        )
+        defer { lifecycleLock.release() }
+        guard let receipt = try loadOwnershipReceiptIfPresent() else { return }
+        let manifest = try parseManifest(try readRequiredRegularFile(at: paths.manifestURL))
+        let store = try parseWallpaperStore(try readRequiredRegularFile(at: paths.wallpaperStoreURL))
+        guard try uninstallLiveStateIsCleared(manifest: manifest, wallpaperStore: store, receipt: receipt) else {
+            throw NativeAerialIntegrationError.wallpaperSelectionChanged
+        }
+        try finishInterruptedUninstall()
+    }
+
+    private func removeSupersededMedia(_ urls: [URL], finalizedReceipt: Data) throws {
+        for url in urls {
+            try checkpoint(.removeSupersededMedia)
+            try removeRegularFileIfPresent(at: url)
+        }
+        try checkpoint(.finalizeOwnershipReceipt)
+        try atomicallyWrite(
+            finalizedReceipt,
+            to: paths.backupDirectoryURL.appendingPathComponent(Self.ownershipReceiptName))
     }
 }
 
@@ -654,7 +651,7 @@ extension NativeAerialIntegration {
             ].contains {
                 fileManager.fileExists(
                     atPath: paths.backupDirectoryURL.appendingPathComponent($0).path)
-            } || hasTransactionWorkspace()
+            }
 
         var taggedAssetID: String?
         var hasTaggedManifestState = false
@@ -690,97 +687,23 @@ extension NativeAerialIntegration {
         )
     }
 
-    private func hasTransactionWorkspace() -> Bool {
-        guard fileManager.fileExists(atPath: paths.backupDirectoryURL.path) else { return false }
-        guard
-            let contents = try? fileManager.contentsOfDirectory(
-                at: paths.backupDirectoryURL, includingPropertiesForKeys: nil)
-        else {
-            // Inability to inspect recovery state is uncertainty, never proof that no recovery
-            // workspace exists. Report repair and let the next exclusive operation fail closed.
-            return true
-        }
-        return contents.contains { url in
-            url.lastPathComponent == Self.transactionDirectoryName
-                || url.lastPathComponent.hasPrefix(Self.transactionPreparingPrefix)
-                || url.lastPathComponent.hasPrefix(Self.transactionReclaimPrefix)
-                || url.lastPathComponent.hasPrefix(Self.transactionMarkerPrefix)
-        }
-    }
-
+    /// Refuses to write through a symbolic link anywhere along a destination's path.
     private func validateConfiguredPaths() throws {
         // `standardizedFileURL` canonicalizes Apple's `/private/var` spelling back through the
-        // `/var` compatibility symlink. Use lexical standardization here so symlink validation
-        // evaluates the paths the caller actually supplied.
+        // `/var` compatibility symlink. Use lexical standardization so the check evaluates the
+        // paths the caller actually supplied.
         let root = paths.wallpaperRootURL.standardized
-        let manifest = paths.manifestURL.standardized
-        let store = paths.wallpaperStoreURL.standardized
-        let media = paths.mediaDirectoryURL.standardized
-        let thumbnails = paths.thumbnailDirectoryURL.standardized
-        let backup = paths.backupDirectoryURL.standardized
-
-        for url in [root, manifest, store, media, thumbnails, backup] {
-            guard url.isFileURL, url.path.hasPrefix("/") else {
-                throw NativeAerialIntegrationError.unsafePathConfiguration(
-                    "every destination must be an absolute file URL")
-            }
-        }
-
-        for (label, url) in [
-            ("manifest", manifest),
-            ("wallpaper store", store),
-            ("video directory", media),
-            ("thumbnail directory", thumbnails),
+        for url in [
+            paths.manifestURL, paths.wallpaperStoreURL, paths.mediaDirectoryURL, paths.thumbnailDirectoryURL,
         ] {
-            guard path(url, isWithin: root) else {
-                throw NativeAerialIntegrationError.unsafePathConfiguration(
-                    "the \(label) is outside the configured wallpaper root")
-            }
-            try rejectSymbolicLinks(from: root, through: url)
+            try rejectSymbolicLinks(from: root, through: url.standardized)
         }
-        guard media != thumbnails, manifest != store else {
-            throw NativeAerialIntegrationError.unsafePathConfiguration("configured destinations overlap")
-        }
+        let backup = paths.backupDirectoryURL.standardized
         guard !path(backup, isWithin: root), !path(root, isWithin: backup) else {
             throw NativeAerialIntegrationError.unsafePathConfiguration(
                 "the backup and wallpaper roots must be disjoint")
         }
-
-        for directory in [media, thumbnails] {
-            guard !path(manifest, isWithin: directory), !path(store, isWithin: directory) else {
-                throw NativeAerialIntegrationError.unsafePathConfiguration(
-                    "a manifest or store file overlaps a media directory")
-            }
-        }
-        guard !path(media, isWithin: thumbnails), !path(thumbnails, isWithin: media),
-            !path(backup, isWithin: media), !path(backup, isWithin: thumbnails),
-            !path(media, isWithin: backup), !path(thumbnails, isWithin: backup)
-        else {
-            throw NativeAerialIntegrationError.unsafePathConfiguration(
-                "media, thumbnail, and backup directories must not contain one another")
-        }
-
-        var fileDestinations = [manifest, store]
-        for filename in [
-            Self.manifestBackupName,
-            Self.wallpaperStoreBackupName,
-            Self.ownershipReceiptName,
-            Self.lifecycleLockName,
-        ] {
-            let destination = backup.appendingPathComponent(filename).standardized
-            guard destination.deletingLastPathComponent() == backup else {
-                throw NativeAerialIntegrationError.unsafePathConfiguration("a backup destination escapes its root")
-            }
-            try rejectSymbolicLinks(from: backup, through: destination)
-            fileDestinations.append(destination)
-        }
-        guard Set(fileDestinations).count == fileDestinations.count else {
-            throw NativeAerialIntegrationError.unsafePathConfiguration("configured file destinations overlap")
-        }
-        try rejectSymbolicLinks(
-            from: backup,
-            through: backup.appendingPathComponent(Self.transactionDirectoryName, isDirectory: true)
-        )
+        try rejectSymbolicLinks(from: backup, through: backup.appendingPathComponent(Self.ownershipReceiptName))
     }
 
     private func path(_ candidate: URL, isWithin root: URL) -> Bool {
@@ -972,21 +895,13 @@ extension NativeAerialIntegration {
         let manifestBackupURL = paths.backupDirectoryURL.appendingPathComponent(Self.manifestBackupName)
         let storeBackupURL = paths.backupDirectoryURL.appendingPathComponent(Self.wallpaperStoreBackupName)
         let receiptURL = paths.backupDirectoryURL.appendingPathComponent(Self.ownershipReceiptName)
-        let transaction = try NativeAerialFileTransaction(
-            targets: [receiptURL, manifestBackupURL, storeBackupURL],
-            snapshotRootURL: paths.backupDirectoryURL,
-            fileManager: fileManager
-        )
-        do {
-            try checkpoint(.removeActiveBackups)
-            try removeRegularFileIfPresent(at: manifestBackupURL)
-            try removeRegularFileIfPresent(at: storeBackupURL)
-            try checkpoint(.removeOwnershipReceipt)
-            try removeRegularFileIfPresent(at: receiptURL)
-            transaction.commit()
-        } catch {
-            try rollback(transaction, after: error)
-        }
+        try checkpoint(.removeActiveBackups)
+        try removeRegularFileIfPresent(at: manifestBackupURL)
+        try removeRegularFileIfPresent(at: storeBackupURL)
+        // Keep the receipt until every other owned artifact is gone, so an interrupted restore can
+        // always be finished.
+        try checkpoint(.removeOwnershipReceipt)
+        try removeRegularFileIfPresent(at: receiptURL)
     }
 
     private func validateInstallOwnership(
@@ -1017,17 +932,13 @@ extension NativeAerialIntegration {
             try validateOwnedMedia(receipt)
         }
 
-        try validateDestination(installedVideoURL, ownedBy: receipt)
-        try validateDestination(installedPreviewURL, ownedBy: receipt)
+        try validateDestination(installedVideoURL)
+        try validateDestination(installedPreviewURL)
     }
 
-    private func validateDestination(_ url: URL, ownedBy receipt: NativeAerialOwnershipReceipt?) throws {
-        guard fileManager.fileExists(atPath: url.path) else { return }
-        guard let receipt else {
-            throw NativeAerialIntegrationError.ownershipCollision(url.path)
-        }
-        let ownedURLs = try ownedMediaURLs(from: receipt).map(\.standardizedFileURL)
-        guard ownedURLs.contains(url.standardizedFileURL) else {
+    /// Every install uses a fresh asset ID, so its media files must not exist yet.
+    private func validateDestination(_ url: URL) throws {
+        guard !fileManager.fileExists(atPath: url.path) else {
             throw NativeAerialIntegrationError.ownershipCollision(url.path)
         }
     }
@@ -1682,9 +1593,24 @@ extension NativeAerialIntegration {
     }
 
     private func transactionStagingURL() -> URL {
-        paths.backupDirectoryURL
-            .appendingPathComponent(Self.transactionDirectoryName, isDirectory: true)
-            .appendingPathComponent(UUID().uuidString)
+        paths.backupDirectoryURL.appendingPathComponent(Self.stagingPrefix + UUID().uuidString)
+    }
+
+    /// Staging copies are deleted as soon as they are moved into place; only a crash mid-write
+    /// leaves one behind.
+    private func removeLeftoverStagingFiles() {
+        let leftovers =
+            (try? fileManager.contentsOfDirectory(
+                at: paths.backupDirectoryURL, includingPropertiesForKeys: nil)) ?? []
+        for url in leftovers {
+            let name = url.lastPathComponent
+            guard name.hasPrefix(Self.stagingPrefix),
+                UUID(uuidString: String(name.dropFirst(Self.stagingPrefix.count))) != nil
+            else { continue }
+            if (try? fileType(at: url)) == .typeRegular {
+                try? fileManager.removeItem(at: url)
+            }
+        }
     }
 
     private func atomicallyInstall(
@@ -1717,9 +1643,23 @@ extension NativeAerialIntegration {
         try mutationHook?(point)
     }
 
-    private func rollback(_ transaction: NativeAerialFileTransaction, after error: Error) throws -> Never {
+    /// The bytes of each target before an operation, or nil where it did not exist yet.
+    private func snapshotOriginals(of urls: [URL]) throws -> [(url: URL, data: Data?)] {
+        try urls.map { url in
+            guard fileManager.fileExists(atPath: url.path) else { return (url, nil) }
+            return (url, try readRequiredRegularFile(at: url))
+        }
+    }
+
+    private func restore(_ originals: [(url: URL, data: Data?)], after error: Error) throws -> Never {
         do {
-            try transaction.rollback()
+            for (url, data) in originals {
+                if let data {
+                    try atomicallyWrite(data, to: url)
+                } else {
+                    try removeRegularFileIfPresent(at: url)
+                }
+            }
         } catch let rollbackError {
             throw NativeAerialIntegrationError.rollbackFailed(
                 operation: String(describing: error), rollback: String(describing: rollbackError))
@@ -1821,6 +1761,26 @@ private struct NativeAerialOwnershipReceipt: Codable {
 
     var requiresFinalization: Bool {
         !pendingCleanup.isEmpty || !previousVideoSHA256.isEmpty || !previousPreviewSHA256.isEmpty
+    }
+
+    /// The receipt once superseded media is gone.
+    func finalized() -> NativeAerialOwnershipReceipt {
+        NativeAerialOwnershipReceipt(
+            schemaVersion: schemaVersion,
+            ownerIdentifier: ownerIdentifier,
+            installationIdentifier: installationIdentifier,
+            assetID: assetID,
+            videoFilename: videoFilename,
+            previewFilename: previewFilename,
+            videoSHA256: videoSHA256,
+            previewSHA256: previewSHA256,
+            manifestBackupSHA256: manifestBackupSHA256,
+            wallpaperStoreBackupSHA256: wallpaperStoreBackupSHA256,
+            sourceFingerprint: sourceFingerprint,
+            previousVideoSHA256: [],
+            previousPreviewSHA256: [],
+            pendingCleanup: []
+        )
     }
 }
 
@@ -1940,269 +1900,5 @@ private final class NativeAerialLifecycleLock {
 
     deinit {
         release()
-    }
-}
-
-private final class NativeAerialFileTransaction {
-    private static let directoryName = NativeAerialIntegration.transactionDirectoryName
-    private static let preparingPrefix = NativeAerialIntegration.transactionPreparingPrefix
-    private static let reclaimPrefix = NativeAerialIntegration.transactionReclaimPrefix
-    private static let markerPrefix = NativeAerialIntegration.transactionMarkerPrefix
-    private static let markerName = ".owner"
-    private static let rollbackReadyMarkerName = ".rollback-ready"
-    private static let recoveryMarkerName = NativeAerialIntegration.transactionRecoveryMarkerName
-
-    private enum Original {
-        case missing(URL)
-        case regularFile(URL, snapshot: URL)
-    }
-
-    private let fileManager: FileManager
-    private let snapshotDirectory: URL
-    private var originals: [Original] = []
-    private var isFinished = false
-    private var shouldPreserveWorkspace = false
-
-    init(targets: [URL], snapshotRootURL: URL, fileManager: FileManager) throws {
-        self.fileManager = fileManager
-        self.snapshotDirectory =
-            snapshotRootURL
-            .appendingPathComponent(Self.directoryName, isDirectory: true)
-        try Self.removeAbandonedSnapshot(at: snapshotDirectory, fileManager: fileManager)
-        let preparingDirectory = snapshotRootURL.appendingPathComponent(
-            "\(Self.preparingPrefix)\(UUID().uuidString)", isDirectory: true)
-        let stagedMarker = snapshotRootURL.appendingPathComponent(
-            "\(Self.markerPrefix)\(UUID().uuidString)")
-        do {
-            try fileManager.createDirectory(
-                at: preparingDirectory, withIntermediateDirectories: false)
-            try Data(NativeAerialIntegration.ownerIdentifier.utf8).write(
-                to: stagedMarker,
-                options: .atomic
-            )
-            try fileManager.moveItem(
-                at: stagedMarker,
-                to: preparingDirectory.appendingPathComponent(Self.markerName)
-            )
-            // Create the rollback token before any live mutation. Entering rollback only renames
-            // this existing directory entry, which avoids allocating or writing file data in the
-            // low-disk/error conditions where the recovery marker matters most.
-            try fileManager.copyItem(
-                at: preparingDirectory.appendingPathComponent(Self.markerName),
-                to: preparingDirectory.appendingPathComponent(Self.rollbackReadyMarkerName)
-            )
-            try fileManager.moveItem(at: preparingDirectory, to: snapshotDirectory)
-            var seen = Set<URL>()
-            for target in targets.map(\.standardizedFileURL) where seen.insert(target).inserted {
-                if fileManager.fileExists(atPath: target.path) {
-                    let attributes = try fileManager.attributesOfItem(atPath: target.path)
-                    guard attributes[.type] as? FileAttributeType == .typeRegular else {
-                        throw NativeAerialIntegrationError.unsafeFile(target)
-                    }
-                    let snapshot = snapshotDirectory.appendingPathComponent(UUID().uuidString)
-                    try fileManager.copyItem(at: target, to: snapshot)
-                    originals.append(.regularFile(target, snapshot: snapshot))
-                } else {
-                    originals.append(.missing(target))
-                }
-            }
-        } catch {
-            try? Self.removeAbandonedSnapshot(at: snapshotDirectory, fileManager: fileManager)
-            throw error
-        }
-    }
-
-    /// Marks the point after which a process death must preserve snapshots for manual recovery.
-    ///
-    /// Ordinary operation interruption is recovered from the receipt journal on the next launch.
-    /// Only rollback needs this stronger marker: rollback can temporarily produce a state that is
-    /// neither the old nor the journaled new state, so a death while it is running must never let a
-    /// later operation discard the snapshots.
-    private func markRollbackInProgress() throws {
-        guard !isFinished else { return }
-        try fileManager.moveItem(
-            at: snapshotDirectory.appendingPathComponent(Self.rollbackReadyMarkerName),
-            to: snapshotDirectory.appendingPathComponent(Self.recoveryMarkerName)
-        )
-    }
-
-    func commit() {
-        guard !isFinished else { return }
-        do {
-            try clearRecoveryMarker()
-        } catch {
-            // The committed live state is valid, but keeping the marked snapshots forces the
-            // caller's post-commit status check to report repair instead of hiding uncertainty.
-            shouldPreserveWorkspace = true
-            return
-        }
-        isFinished = true
-        // Live mutations are already committed. If scratch reclamation itself fails, leave its
-        // marker in place so status reports repair and the next exclusive operation retries it.
-        try? Self.removeAbandonedSnapshot(at: snapshotDirectory, fileManager: fileManager)
-    }
-
-    func rollback() throws {
-        guard !isFinished else { return }
-        do {
-            try markRollbackInProgress()
-            for original in originals.reversed() {
-                switch original {
-                case .missing(let target):
-                    if fileManager.fileExists(atPath: target.path) {
-                        let attributes = try fileManager.attributesOfItem(atPath: target.path)
-                        guard attributes[.type] as? FileAttributeType == .typeRegular else {
-                            throw NativeAerialIntegrationError.unsafeFile(target)
-                        }
-                        try fileManager.removeItem(at: target)
-                    }
-                case .regularFile(let target, let snapshot):
-                    try fileManager.createDirectory(
-                        at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    let candidate = snapshotDirectory.appendingPathComponent(UUID().uuidString)
-                    defer { try? fileManager.removeItem(at: candidate) }
-                    try fileManager.copyItem(at: snapshot, to: candidate)
-                    if fileManager.fileExists(atPath: target.path) {
-                        let attributes = try fileManager.attributesOfItem(atPath: target.path)
-                        guard attributes[.type] as? FileAttributeType == .typeRegular else {
-                            throw NativeAerialIntegrationError.unsafeFile(target)
-                        }
-                        _ = try fileManager.replaceItemAt(
-                            target,
-                            withItemAt: candidate,
-                            backupItemName: nil,
-                            options: [.usingNewMetadataOnly]
-                        )
-                    } else {
-                        try fileManager.moveItem(at: candidate, to: target)
-                    }
-                }
-            }
-            try clearRecoveryMarker()
-            try Self.removeAbandonedSnapshot(at: snapshotDirectory, fileManager: fileManager)
-            isFinished = true
-        } catch {
-            shouldPreserveWorkspace = true
-            throw error
-        }
-    }
-
-    private func clearRecoveryMarker() throws {
-        let marker = snapshotDirectory.appendingPathComponent(Self.recoveryMarkerName)
-        guard fileManager.fileExists(atPath: marker.path) else { return }
-        let attributes = try fileManager.attributesOfItem(atPath: marker.path)
-        guard attributes[.type] as? FileAttributeType == .typeRegular,
-            try Data(contentsOf: marker) == Data(NativeAerialIntegration.ownerIdentifier.utf8)
-        else {
-            throw NativeAerialIntegrationError.ownershipCollision(
-                "unrecognized recovery marker at \(marker.path)")
-        }
-        try fileManager.removeItem(at: marker)
-    }
-
-    static func removeAbandonedSnapshot(
-        at directory: URL, fileManager: FileManager
-    ) throws {
-        let root = directory.deletingLastPathComponent()
-        guard fileManager.fileExists(atPath: root.path) else { return }
-        let candidates = try fileManager.contentsOfDirectory(
-            at: root, includingPropertiesForKeys: nil
-        )
-        for stagedMarker in candidates where stagedMarker.lastPathComponent.hasPrefix(Self.markerPrefix) {
-            let attributes = try fileManager.attributesOfItem(atPath: stagedMarker.path)
-            guard attributes[.type] as? FileAttributeType == .typeRegular,
-                try Data(contentsOf: stagedMarker)
-                    == Data(NativeAerialIntegration.ownerIdentifier.utf8)
-            else {
-                throw NativeAerialIntegrationError.ownershipCollision(
-                    "unrecognized transaction marker at \(stagedMarker.path)")
-            }
-            try fileManager.removeItem(at: stagedMarker)
-        }
-        let workspaces = candidates.filter {
-            $0.lastPathComponent == Self.directoryName
-                || $0.lastPathComponent.hasPrefix(Self.preparingPrefix)
-                || $0.lastPathComponent.hasPrefix(Self.reclaimPrefix)
-        }
-        for candidate in workspaces {
-            let recoveryMarker = candidate.appendingPathComponent(Self.recoveryMarkerName)
-            if fileManager.fileExists(atPath: recoveryMarker.path) {
-                let attributes = try fileManager.attributesOfItem(atPath: recoveryMarker.path)
-                guard attributes[.type] as? FileAttributeType == .typeRegular,
-                    try Data(contentsOf: recoveryMarker)
-                        == Data(NativeAerialIntegration.ownerIdentifier.utf8)
-                else {
-                    throw NativeAerialIntegrationError.ownershipCollision(
-                        "unrecognized recovery marker at \(recoveryMarker.path)")
-                }
-                throw NativeAerialIntegrationError.recoveryRequired(candidate)
-            }
-            try reclaimAndDelete(candidate, root: root, fileManager: fileManager)
-        }
-    }
-
-    private static func reclaimAndDelete(
-        _ directory: URL, root: URL, fileManager: FileManager
-    ) throws {
-        let directoryAttributes = try fileManager.attributesOfItem(atPath: directory.path)
-        guard directoryAttributes[.type] as? FileAttributeType == .typeDirectory else {
-            throw NativeAerialIntegrationError.ownershipCollision(
-                "native-wallpaper transaction workspace at \(directory.path)")
-        }
-        var contents = try fileManager.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: nil)
-        if contents.isEmpty {
-            // The only unmarked workspace we reclaim is empty: this is the unavoidable state
-            // between mkdir and publishing the marker in a preparing directory, and contains no
-            // user data that could be destroyed.
-            try fileManager.removeItem(at: directory)
-            return
-        }
-        let marker = directory.appendingPathComponent(Self.markerName)
-        guard fileManager.fileExists(atPath: marker.path),
-            try fileManager.attributesOfItem(atPath: marker.path)[.type] as? FileAttributeType
-                == .typeRegular,
-            try Data(contentsOf: marker) == Data(NativeAerialIntegration.ownerIdentifier.utf8)
-        else {
-            throw NativeAerialIntegrationError.ownershipCollision(
-                "unrecognized native-wallpaper transaction workspace at \(directory.path)")
-        }
-
-        for child in contents {
-            let name = child.lastPathComponent
-            guard
-                name == Self.markerName || name == Self.rollbackReadyMarkerName
-                    || UUID(uuidString: name) != nil,
-                try fileManager.attributesOfItem(atPath: child.path)[.type] as? FileAttributeType
-                    == .typeRegular
-            else {
-                throw NativeAerialIntegrationError.ownershipCollision(
-                    "unrecognized transaction artifact at \(child.path)")
-            }
-        }
-
-        var reclaimDirectory = directory
-        if !directory.lastPathComponent.hasPrefix(Self.reclaimPrefix) {
-            reclaimDirectory = root.appendingPathComponent(
-                "\(Self.reclaimPrefix)\(UUID().uuidString)", isDirectory: true)
-            try fileManager.moveItem(at: directory, to: reclaimDirectory)
-            contents = try fileManager.contentsOfDirectory(
-                at: reclaimDirectory, includingPropertiesForKeys: nil)
-        }
-        // Delete the marker last. A kill at every earlier point leaves proof that the remaining
-        // snapshots are ours; a kill after it leaves only an empty directory.
-        for child in contents where child.lastPathComponent != Self.markerName {
-            try fileManager.removeItem(at: child)
-        }
-        try fileManager.removeItem(
-            at: reclaimDirectory.appendingPathComponent(Self.markerName))
-        try fileManager.removeItem(at: reclaimDirectory)
-    }
-
-    deinit {
-        if !isFinished && !shouldPreserveWorkspace {
-            try? Self.removeAbandonedSnapshot(
-                at: snapshotDirectory, fileManager: fileManager)
-        }
     }
 }
