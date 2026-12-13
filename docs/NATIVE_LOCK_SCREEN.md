@@ -51,7 +51,7 @@ While it's on, changing the all-displays wallpaper in Motionpaper prepares and i
 - The receipt is written before Apple's files are touched. Motionpaper only changes or deletes entries and media it can match against the receipt (by installation ID and SHA-256). Anything else is left alone and reported as a conflict.
 - If writing fails partway, the original bytes of every file it touched are put back and any copied media is deleted.
 - After the restart, Motionpaper waits for the agent to keep the new selection for a full second. Only then does it delete the asset it replaced (on update) or the backups and receipt (on restore). If the agent brings back the old selection in that window, everything needed to undo it is still there.
-- An interrupted operation shows up as **Needs Repair** on the next launch. Re-enable or Restore will finish it. Don't delete the Backups folder in that state.
+- An interrupted operation shows up as **Needs attention** on the next launch. Re-enable or Restore can usually finish it. Don't delete the Backups folder in that state.
 
 The tests simulate failures at each step and process interruption. They don't cover sudden power loss.
 
@@ -63,7 +63,7 @@ These rules come from testing, not from a published spec. A video that plays fin
 
 Gradients are rendered as one seamless loop at their saved speed. The desktop-wide Speed setting isn't baked in.
 
-Before encoding, Motionpaper estimates the space needed from the video's size, frame rate and length. After encoding it checks for the actual file size plus 256 MB before touching anything.
+Before encoding, Motionpaper estimates the space needed from the video's size, frame rate and length. After encoding it checks for the size of the movie and preview plus 256 MiB before changing Apple's files.
 
 ## Turning it off
 
@@ -80,9 +80,10 @@ The screen saver is separate. Restoring doesn't uninstall it, but you may need t
 If the wallpaper turns gray, black or stale:
 
 1. Pick a normal wallpaper in System Settings, then use Restore in Motionpaper. It keeps your new choice and removes only its own files.
-2. If Motionpaper says **Needs Repair**, use Restore Previous Wallpaper and leave the Backups folder alone.
-3. If the wallpaper picker looks stale after restoring, log out and back in.
-4. If nothing works, keep the Backups folder and open an issue with your macOS build. Don't attach the backups publicly, since they contain file paths.
+2. If Motionpaper says **Needs attention**, use Restore Previous Wallpaper and leave the Backups folder alone.
+3. If no Restore button is offered, Motionpaper found files it can't prove are its own and won't touch them. Keep the Backups folder, export diagnostics from Settings, and open an issue rather than deleting anything by hand.
+4. If the wallpaper picker looks stale after restoring, log out and back in.
+5. If nothing works, keep the Backups folder and open an issue with your macOS build. Don't attach the backups publicly, since they contain file paths.
 
 Don't copy an old `Index.plist` over the current one by hand unless you're fine losing wallpaper changes made since.
 
@@ -90,11 +91,11 @@ Never disable SIP or edit anything under `/System` to fix this. The feature does
 
 ## Limits
 
-- **Tested on one Mac.** Lock, power button and lid all animate on the Mac listed at the top. Other hardware may behave differently.
-- **Multiple displays on the lock screen are untested.**
-- **FileVault unlock, the login window after a restart, and the logged-out user list can't be animated.** The files live in your user folder, which isn't available yet at those points.
-- **macOS drops the entry now and then.** It occasionally rebuilds `entries.json` from its own Aerial catalog, which removes Motionpaper's entry and deletes the video while the wallpaper setting still points at it. On 26.6.2 this happened weeks after an update. Motionpaper checks once a minute and at launch, and when it sees exactly that state it installs the current wallpaper again. Any other damage is left for you to restore.
-- **A macOS update can break it.** If the files no longer look as expected, Motionpaper won't write to them. Restore stays available.
+- It has been tested on one Mac (the one listed at the top). Other hardware may behave differently.
+- Multiple displays on the lock screen are untested.
+- The FileVault unlock screen, the login window after a restart, and the logged-out user list can't be animated. The files live in your user folder, which isn't available yet at those points.
+- macOS drops the entry now and then. It occasionally rebuilds `entries.json` from its own Aerial catalog, which removes Motionpaper's entry and deletes the video while the wallpaper setting still points at it. On 26.6.2 this happened weeks after an update. Motionpaper checks once a minute and at launch, and when it sees exactly that state it tries to install the current wallpaper again. Any other damage is left for you to restore.
+- A macOS update can break it. If the files no longer look as expected, Motionpaper won't write to them. Restore stays available.
 
 To test a build, lock and unlock at least three times in a row with each method (Control–Command–Q, power button, lid), and leave it locked past the end of one loop.
 

@@ -4,7 +4,7 @@ Motionpaper runs entirely on your Mac. It has no account, no server, no analytic
 
 ## What it stores
 
-Everything lives under `~/Library/Application Support/Motionpaper/`:
+Motionpaper's own data is under `~/Library/Application Support/Motionpaper/`:
 
 - `state.json`: your library (references to the videos you imported, your custom gradients), per-display settings, and preferences.
 - `System Wallpaper/`: one PNG still per display, used as the macOS wallpaper when "Show your wallpaper on the lock screen" is on (the default).
@@ -31,9 +31,13 @@ It adds a video, a preview image and a manifest entry with your wallpaper's titl
 
 ## What it looks at
 
-Motionpaper watches display layout, screen sleep, lock and unlock, Low Power Mode, thermal pressure and the Reduce Motion setting, so it can place windows and pause playback. None of it is recorded or sent anywhere.
+Motionpaper watches display layout, screen sleep, lock and unlock, Low Power Mode, thermal pressure and the Reduce Motion setting, so it can place windows and pause playback. None of it is sent anywhere.
 
 It doesn't need administrator access, Accessibility, Screen Recording, Input Monitoring, the camera or the microphone. Nothing it does touches passwords or how you log in.
+
+## Diagnostics
+
+**Export Diagnostics** in Settings saves a text file with your display names and sizes, playback status and recent errors. Error messages can include file paths. Nothing is sent automatically. Read the file before attaching it to a public issue and remove anything you don't want to share.
 
 ## Network
 
@@ -41,9 +45,9 @@ Motionpaper doesn't use the network. Links to GitHub open in your browser.
 
 ## Removing it
 
-1. If the native lock screen is on, press **Restore** first. It needs its backups to put your old wallpaper back.
+1. If the Lock Screen page shows the native lock screen as installed or needing attention, use **Restore Previous Wallpaper…** first and make sure it succeeds. It needs the backups in Motionpaper's folder to clean up safely. If Restore fails or isn't offered, stop here and don't delete the folder; see [NATIVE_LOCK_SCREEN.md](NATIVE_LOCK_SCREEN.md#if-something-goes-wrong).
 2. Uninstall the screen saver from the Lock Screen page if you installed it.
-3. Turn off Launch at Login, quit, and move the app to the Trash.
+3. Turn off **Open at login** in Settings, quit, and move the app to the Trash.
 4. Pick a different wallpaper in System Settings, since the current one is a still from Motionpaper's folder.
 5. Delete `~/Library/Application Support/Motionpaper`.
 

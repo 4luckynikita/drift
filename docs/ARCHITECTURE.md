@@ -2,7 +2,7 @@
 
 Motionpaper is a menu bar app for macOS 14 and later. SwiftUI handles the windows you interact with (Library, Displays, Settings, Lock Screen); AppKit handles the desktop windows and system events. The code is split into two targets:
 
-- `MotionpaperCore`: models, persistence, gradient math, video geometry, and the native lock screen file handling. Everything here is unit-tested without touching the real system.
+- `MotionpaperCore`: models, persistence, gradient math, video geometry, and the native lock screen file handling. Its tests run against temporary folders, never the real system.
 - `Motionpaper`: the app itself, including rendering, windows, playback policy, UI, and the services that talk to macOS.
 
 The screen saver is built separately from `ScreenSaver/Sources` and bundled into the app at `Contents/PlugIns/Motionpaper.saver`.
@@ -34,7 +34,7 @@ Displays are identified by Core Graphics display data rather than array order or
 
 ## Playback policy
 
-What the user wants (playing or paused) is kept separate from the reasons playback is currently suspended: screen sleep, session lock, Low Power Mode on Battery Saver, serious thermal pressure, or Reduce Motion. Suspension reasons are a set, so unlocking while the screens are still asleep doesn't resume early. The frame rate is the lowest of the source's own rate, the display's refresh rate and the energy profile's cap.
+What the user wants (playing or paused) is kept separate from the reasons playback is currently suspended: screen sleep, session lock, Low Power Mode on Battery Saver, serious thermal pressure (except on Maximum), or Reduce Motion. Suspension reasons are a set, so unlocking while the screens are still asleep doesn't resume early. The frame rate is the lowest of the source's own rate (times the playback speed), the display's refresh rate and the energy profile's cap.
 
 ## Library and persistence
 

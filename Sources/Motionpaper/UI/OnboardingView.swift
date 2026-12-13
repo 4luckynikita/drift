@@ -37,7 +37,7 @@ struct OnboardingView: View {
                         detail: "Video sound is muted and stays out of Now Playing.")
                     FeatureLabel(
                         symbol: "bolt.fill", title: "Up to 120 Hz",
-                        detail: "Runs at your display's refresh rate on Maximum.")
+                        detail: "Up to your display's refresh rate on Maximum.")
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: 680)

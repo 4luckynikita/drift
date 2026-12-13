@@ -34,9 +34,9 @@ public enum ProceduralScene: String, Codable, CaseIterable, Identifiable, Sendab
 
     public var subtitle: String {
         switch self {
-        case .aurora: "Purple, blue and pink on near-black"
+        case .aurora: "Purple, blue and pink"
         case .horizon: "Red, orange and purple"
-        case .tide: "Blues and teal on near-black"
+        case .tide: "Blues and teal"
         case .obsidian: "Dark gray on black"
         case .graphite: "Blue-gray on charcoal"
         case .noir: "Light gray on black"

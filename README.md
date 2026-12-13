@@ -58,9 +58,9 @@ The gradient editor keeps your changes in a draft until you press **Save**. Each
 
 ### Energy profiles
 
-- **Automatic** plays video at its own frame rate and gradients at 30 fps. It pauses when the Mac locks, the screens sleep, or macOS reports serious thermal pressure.
-- **Battery Saver** caps everything at 30 fps and pauses in Low Power Mode.
-- **Maximum** renders up to the display's refresh rate, including 120 Hz on ProMotion screens.
+- Automatic plays video at its own frame rate and gradients at 30 fps. It pauses when the Mac locks, the screens sleep, or macOS reports serious thermal pressure.
+- Battery Saver caps everything at 30 fps and pauses in Low Power Mode.
+- Maximum renders up to the display's refresh rate (120 Hz on ProMotion screens) and keeps playing under thermal pressure.
 
 Motionpaper follows the Reduce Motion setting unless you turn that off in Settings.
 
@@ -68,9 +68,9 @@ Motionpaper follows the Reduce Motion setting unless you turn that off in Settin
 
 On macOS Tahoe the lock screen shows the system wallpaper behind the clock. Motionpaper has three options, from least to most invasive:
 
-- **Still wallpaper** (on by default). Sets the system wallpaper to a still frame of yours using public API.
-- **Screen saver.** A screen saver plug-in that plays your wallpaper when the Mac is idle, and keeps playing behind the password prompt if the screen saver locks the Mac. Install it from the Lock Screen page, then choose **Motionpaper** under **Other** in **System Settings → Wallpaper → Screen Saver**. See [LOCK_SCREEN.md](docs/LOCK_SCREEN.md).
-- **Native lock screen** (experimental). Adds your wallpaper to macOS's own Aerial wallpapers, so the real lock screen animates. This edits private wallpaper files in your user folder. Motionpaper backs them up first, and **Restore** removes only what it added. Tested on macOS 26.5.1 and 26.6.2. When macOS refreshes its Aerial list and drops the entry, Motionpaper adds it back within a minute. See [NATIVE_LOCK_SCREEN.md](docs/NATIVE_LOCK_SCREEN.md) for the files involved.
+- Still wallpaper (on by default). Sets the system wallpaper to a still frame of yours using public API.
+- Screen saver: a screen saver plug-in that plays your wallpaper when the Mac is idle, and keeps playing behind the password prompt if the screen saver locks the Mac. Install it from the Lock Screen page, then choose **Motionpaper** under **Other** in **System Settings → Wallpaper → Screen Saver**. See [LOCK_SCREEN.md](docs/LOCK_SCREEN.md).
+- Native lock screen (experimental): adds your wallpaper to macOS's own Aerial wallpapers, so the real lock screen animates. This edits private wallpaper files in your user folder. Motionpaper backs them up first, and **Restore** removes only what it added. Tested on macOS 26.5.1 and 26.6.2. When macOS refreshes its Aerial list and drops the entry, Motionpaper notices (it checks once a minute) and adds it back. See [NATIVE_LOCK_SCREEN.md](docs/NATIVE_LOCK_SCREEN.md) for the files involved.
 
 None of these touch passwords or the login process. They can't animate the FileVault unlock screen or the login window after a restart.
 

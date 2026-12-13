@@ -14,14 +14,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - The lock screen shows a still of your wallpaper by default. Motionpaper sets it as the Mac's wallpaper, which Tahoe draws behind the lock screen. You can turn this off.
-- The native lock screen works on macOS 26.6.2 and can be tried on other Tahoe builds after a warning. When macOS drops it from the Aerial list, Motionpaper adds it back within a minute instead of leaving a blank "?" wallpaper.
+- The native lock screen works on macOS 26.6.2 and can be tried on other Tahoe builds after a warning. When macOS drops it from the Aerial list, Motionpaper notices and adds it back instead of leaving a blank "?" wallpaper.
 - The native lock screen code is about 900 lines smaller. It restarts Apple's wallpaper agent after writing instead of pausing it during the write.
 - Gradients run at 30 fps unless the energy profile is Maximum, and displays showing the same gradient share the work. This roughly halves their CPU use.
 - The screen saver starts on the wallpaper's first frame, and changes apply without logging out.
 - Fewer sections: Library, Displays, Lock Screen and Settings. Playback, General and About are now part of Settings.
 - The gradient editor is simpler. It talks about colors instead of fields and drops the R/G/B number boxes, and new gradients start with two colors.
 - Gradients blend colors in OKLab, so complementary colors no longer meet through gray and there are no dark patches or vignette. Saved gradients keep their settings but look different; the built-in ones were retuned.
-- Quick Switch in the menu bar lists the current wallpaper first, then up to two of yours, then a built-in.
+- Quick Switch in the menu bar lists the current wallpaper first, then up to two of yours, then built-ins.
 
 ### Fixed
 
