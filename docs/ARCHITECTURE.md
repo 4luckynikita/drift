@@ -1,6 +1,6 @@
 # Architecture
 
-Motionpaper is a menu bar app for macOS 14 and later. SwiftUI handles the windows you interact with (Library, Displays, Settings, Lock Screen); AppKit handles the desktop windows and system events. The code is split into two targets:
+Drift is a menu bar app for macOS 14 and later. SwiftUI handles the windows you interact with (Library, Displays, Settings, Lock Screen); AppKit handles the desktop windows and system events. The code is split into two targets, which keep the app's original name:
 
 - `MotionpaperCore`: models, persistence, gradient math, video geometry, and the native lock screen file handling. Its tests run against temporary folders, never the real system.
 - `Motionpaper`: the app itself, including rendering, windows, playback policy, UI, and the services that talk to macOS.
@@ -24,9 +24,9 @@ The built-in gradients are definitions like any custom one. **Customize** copies
 
 ## Desktop windows
 
-Each wallpaper window covers the full `NSScreen.frame`, ignores the mouse, can't become key, joins every Space, and sits just below the desktop icons. Show Desktop, Mission Control, Stage Manager and full-screen apps leave it in place. When Motionpaper quits, the windows go away and the system wallpaper underneath shows.
+Each wallpaper window covers the full `NSScreen.frame`, ignores the mouse, can't become key, joins every Space, and sits just below the desktop icons. Show Desktop, Mission Control, Stage Manager and full-screen apps leave it in place. When Drift quits, the windows go away and the system wallpaper underneath shows.
 
-That system wallpaper is, by default, a still of the Motionpaper wallpaper: `SystemWallpaperSync` renders one PNG per display and sets it with `NSWorkspace.setDesktopImageURL`, so the lock screen matches. Turning off "Show your wallpaper on the lock screen" stops that, and the user's own wallpaper is left alone.
+That system wallpaper is, by default, a still of the Drift wallpaper: `SystemWallpaperSync` renders one PNG per display and sets it with `NSWorkspace.setDesktopImageURL`, so the lock screen matches. Turning off "Show your wallpaper on the lock screen" stops that, and the user's own wallpaper is left alone.
 
 ## Displays
 
@@ -40,7 +40,7 @@ What the user wants (playing or paused) is kept separate from the reasons playba
 
 State is saved to `~/Library/Application Support/Motionpaper/state.json` with atomic writes. Imported videos are stored as security-scoped bookmarks to the original files, which stay where they are. Apple Aerials are the exception: `AppleAerialLibrary` copies them into `Motionpaper/Videos/<asset ID>/` first, since macOS deletes its Aerial videos when it refreshes the catalog. Loading repairs out-of-range values, duplicate IDs and broken references, and a corrupt file is set aside rather than overwritten. The Library shows gradients and videos in separate sections.
 
-A missing video marks its item unavailable instead of removing it, and **Locate Source** can reconnect it. Motionpaper retries when a volume mounts.
+A missing video marks its item unavailable instead of removing it, and **Locate Source** can reconnect it. Drift retries when a volume mounts.
 
 ## Screen saver
 
@@ -52,7 +52,7 @@ On Tahoe, locking with Control–Command–Q, the power button or the lid shows 
 
 `AerialMediaPreparer` turns the wallpaper into a silent HEVC Main 10 `.mov` plus a PNG preview. `NativeAerialIntegration` (in Core) does the file changes: it backs up Apple's `entries.json` and `Index.plist`, writes a receipt of what it owns, then adds the video, preview, manifest entry and selection. If anything fails before the change is complete, it puts the original bytes back. `NativeLockScreenManager` (in the app) then restarts `WallpaperAgent` and its Aerial extension and waits for the new selection to hold for a second. Only after that does it delete an old asset it replaced, or, when restoring, the backups and receipt. That way, if the restarted agent brings an old selection back, there's still enough on record to undo it.
 
-Restore removes only manifest entries tagged as Motionpaper's, and only puts the previous wallpaper back if the current selection is still Motionpaper's. When macOS refreshes its Aerial catalog and drops the entry, Motionpaper notices within a minute and installs it again. See [NATIVE_LOCK_SCREEN.md](NATIVE_LOCK_SCREEN.md) for the files, recovery and limits.
+Restore removes only manifest entries tagged as Drift's, and only puts the previous wallpaper back if the current selection is still Drift's. When macOS refreshes its Aerial catalog and drops the entry, Drift notices within a minute and installs it again. See [NATIVE_LOCK_SCREEN.md](NATIVE_LOCK_SCREEN.md) for the files, recovery and limits.
 
 ## Tests
 

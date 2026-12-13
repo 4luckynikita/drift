@@ -47,7 +47,7 @@ jobs:
           sed "s/@VERSION@/${RELEASE_VERSION}/g" \
             .github/RELEASE_NOTES.md > "${RUNNER_TEMP}/motionpaper-release-notes.md"
           gh release create "${GITHUB_REF_NAME}" \
-            build/Artifacts/Motionpaper-"${RELEASE_VERSION}"-macOS-universal.zip \
-            build/Artifacts/Motionpaper-"${RELEASE_VERSION}"-macOS-universal.zip.sha256 \
+            build/Artifacts/Drift-"${RELEASE_VERSION}"-macOS-universal.zip \
+            build/Artifacts/Drift-"${RELEASE_VERSION}"-macOS-universal.zip.sha256 \
             --notes-file "${RUNNER_TEMP}/motionpaper-release-notes.md" \
-            --title "Motionpaper ${RELEASE_VERSION}"
+            --title "Drift ${RELEASE_VERSION}"

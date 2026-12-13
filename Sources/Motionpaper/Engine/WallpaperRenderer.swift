@@ -78,7 +78,7 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         guard let device = MTLCreateSystemDefaultDevice(),
             let queue = device.makeCommandQueue()
         else {
-            fatalError("Motionpaper requires a Metal-capable Mac")
+            fatalError("Drift requires a Metal-capable Mac")
         }
         commandQueue = queue
         coreImageContext = CIContext(

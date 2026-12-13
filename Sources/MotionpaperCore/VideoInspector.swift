@@ -25,7 +25,7 @@ public enum VideoInspectionError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .missing: "The file could not be found. Reconnect its drive or locate it again."
-        case .unreadable: "Motionpaper cannot read this file. Check its permissions or download it from iCloud first."
+        case .unreadable: "Drift cannot read this file. Check its permissions or download it from iCloud first."
         case .notPlayable: "This movie cannot be decoded by macOS. Try an H.264 or HEVC MP4, MOV, or M4V file."
         case .protectedContent: "Protected movies cannot be used as wallpapers."
         case .noVideoTrack: "This file contains no video track."

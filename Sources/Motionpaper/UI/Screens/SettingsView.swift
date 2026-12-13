@@ -62,7 +62,7 @@ struct SettingsView: View {
                 Button("Export Diagnostics…") { model.exportDiagnostics() }
                 Link(
                     "Privacy",
-                    destination: URL(string: "https://github.com/4luckynikita/motionpaper/blob/main/docs/PRIVACY.md")!)
+                    destination: URL(string: "https://github.com/4luckynikita/drift/blob/main/docs/PRIVACY.md")!)
             }
 
             Section {
@@ -83,12 +83,12 @@ private struct AboutRow: View {
         HStack(spacing: 14) {
             AppLogo(size: 48)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Motionpaper").font(.headline)
+                Text("Drift").font(.headline)
                 Text(version).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             Spacer()
-            Link("GitHub", destination: URL(string: "https://github.com/4luckynikita/motionpaper")!)
-            Link("Updates", destination: URL(string: "https://github.com/4luckynikita/motionpaper/releases")!)
+            Link("GitHub", destination: URL(string: "https://github.com/4luckynikita/drift")!)
+            Link("Updates", destination: URL(string: "https://github.com/4luckynikita/drift/releases")!)
         }
         .padding(.vertical, 4)
     }

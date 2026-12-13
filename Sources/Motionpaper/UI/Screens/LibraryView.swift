@@ -203,7 +203,7 @@ struct LibraryView: View {
             }
             .disabled(renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
-            Text("This changes only the name shown inside Motionpaper.")
+            Text("This changes only the name shown inside Drift.")
         }
         .alert(
             "Remove Wallpaper?",
@@ -299,9 +299,9 @@ struct LibraryView: View {
     private func removalMessage(for item: WallpaperItem) -> String {
         switch item.source {
         case .video:
-            return "Remove “\(item.title)” from Motionpaper? The original video file will not be deleted."
+            return "Remove “\(item.title)” from Drift? The original video file will not be deleted."
         case .customGradient:
-            return "Remove “\(item.title)” and its custom gradient settings from Motionpaper? This cannot be undone."
+            return "Remove “\(item.title)” and its custom gradient settings from Drift? This cannot be undone."
         case .procedural:
             return "Built-in gradients cannot be removed."
         }

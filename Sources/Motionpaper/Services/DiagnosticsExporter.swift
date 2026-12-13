@@ -85,7 +85,7 @@ enum DiagnosticsExporter {
         nativeLockSupported: Bool? = nil
     ) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Motionpaper Diagnostics.txt"
+        panel.nameFieldStringValue = "Drift Diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }

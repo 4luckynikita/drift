@@ -7,7 +7,7 @@ public final class StateStore {
         public var errorDescription: String? {
             switch self {
             case .unsupportedSchema(let version):
-                "This state file was created by a newer Motionpaper version (schema \(version))."
+                "This state file was created by a newer Drift version (schema \(version))."
             }
         }
     }

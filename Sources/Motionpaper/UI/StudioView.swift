@@ -16,7 +16,7 @@ struct StudioView: View {
             .safeAreaInset(edge: .top) {
                 HStack(spacing: 10) {
                     AppLogo(size: 30)
-                    Text("Motionpaper").font(.headline)
+                    Text("Drift").font(.headline)
                     Spacer()
                 }
                 .padding(.horizontal, 16)

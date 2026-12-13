@@ -6,7 +6,7 @@ public enum CompatibilityFileTransactionError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unsafePath:
-            "An unexpected item occupies Motionpaper's compatibility-media path; it was left untouched."
+            "An unexpected item occupies Drift's compatibility-media path; it was left untouched."
         }
     }
 }

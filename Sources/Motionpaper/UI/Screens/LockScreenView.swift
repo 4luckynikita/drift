@@ -72,8 +72,8 @@ struct LockScreenView: View {
             Text(
                 untestedNotice
                     + (nativeManager.hasInstallation
-                        ? "This replaces your current desktop wallpaper and screen saver choice with Motionpaper's. The wallpaper service restarts briefly. Restore still returns to the wallpaper you had before you first turned this on."
-                        : "This is experimental. Motionpaper adds your wallpaper to macOS's built-in Aerial wallpapers and selects it, which replaces your current desktop wallpaper and screen saver choice. The wallpaper service restarts briefly. Your current setup is backed up, and Restore puts it back.")
+                        ? "This replaces your current desktop wallpaper and screen saver choice with Drift's. The wallpaper service restarts briefly. Restore still returns to the wallpaper you had before you first turned this on."
+                        : "This is experimental. Drift adds your wallpaper to macOS's built-in Aerial wallpapers and selects it, which replaces your current desktop wallpaper and screen saver choice. The wallpaper service restarts briefly. Your current setup is backed up, and Restore puts it back.")
             )
         }
         .confirmationDialog(
@@ -85,7 +85,7 @@ struct LockScreenView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(
-                "Motionpaper removes only what it added and restores the wallpaper you had before. If you've picked a different wallpaper in System Settings since then, that choice is kept."
+                "Drift removes only what it added and restores the wallpaper you had before. If you've picked a different wallpaper in System Settings since then, that choice is kept."
             )
         }
         .confirmationDialog(
@@ -96,10 +96,10 @@ struct LockScreenView: View {
             Button(screenSaverManager.isInstalled ? "Update" : "Install") { model.installLockScreenCompanion() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Installs the Motionpaper screen saver for your user account only. No administrator access is needed.")
+            Text("Installs the Drift screen saver for your user account only. No administrator access is needed.")
         }
         .confirmationDialog(
-            "Remove the Motionpaper screen saver?",
+            "Remove the Drift screen saver?",
             isPresented: $confirmSaverUninstall,
             titleVisibility: .visible
         ) {
@@ -126,7 +126,7 @@ struct LockScreenView: View {
             Text(
                 nativeManager.hasInstallation
                     ? "Native Lock Screen is handling this right now."
-                    : "Sets your Mac's wallpaper to a still of your Motionpaper wallpaper. macOS shows it when you lock."
+                    : "Sets your Mac's wallpaper to a still of your Drift wallpaper. macOS shows it when you lock."
             )
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,7 +135,7 @@ struct LockScreenView: View {
 
     private var screenSaverSection: some View {
         Section {
-            LabeledContent("Motionpaper screen saver") {
+            LabeledContent("Drift screen saver") {
                 Text(screenSaverManager.isInstalled ? "Installed" : "Not installed")
                     .foregroundStyle(screenSaverManager.isInstalled ? .green : .secondary)
             }
@@ -166,7 +166,7 @@ struct LockScreenView: View {
             Text("Screen Saver")
         } footer: {
             Text(
-                "Plays your wallpaper after your Mac sits idle. To turn it on, open Screen Saver Settings, choose Custom, then pick Motionpaper under Other. Locking or closing the lid goes straight to the lock screen instead."
+                "Plays your wallpaper after your Mac sits idle. To turn it on, open Screen Saver Settings, choose Custom, then pick Drift under Other. Locking or closing the lid goes straight to the lock screen instead."
             )
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,7 +182,7 @@ struct LockScreenView: View {
 
             if nativeManager.status.state == .needsRepair && !nativeManager.hasInstallation {
                 Text(
-                    "Motionpaper found lock screen files it can't safely identify, so it won't touch them. Export diagnostics from Settings if you need help."
+                    "Drift found lock screen files it can't safely identify, so it won't touch them. Export diagnostics from Settings if you need help."
                 )
                 .font(.caption)
                 .foregroundStyle(.orange)
@@ -190,7 +190,7 @@ struct LockScreenView: View {
 
             if case .untested(let version) = nativeManager.availability {
                 Label(
-                    "Not tested on \(version) yet. Motionpaper checks your wallpaper files before changing anything and keeps a backup, so Restore can undo it.",
+                    "Not tested on \(version) yet. Drift checks your wallpaper files before changing anything and keeps a backup, so Restore can undo it.",
                     systemImage: "exclamationmark.triangle"
                 )
                 .font(.caption)
@@ -222,7 +222,7 @@ struct LockScreenView: View {
                         "• Backs up your wallpaper settings the first time you turn it on, so Restore can put them back."
                     )
                     Text("• Briefly restarts the macOS wallpaper service when turning on, updating, or restoring.")
-                    Text("• Stays selected if Motionpaper quits, until you restore.")
+                    Text("• Stays selected if Drift quits, until you restore.")
                     Text("• Never needs administrator access or changes system security settings.")
                 }
                 .font(.caption)

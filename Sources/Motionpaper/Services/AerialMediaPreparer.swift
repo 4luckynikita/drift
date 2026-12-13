@@ -67,7 +67,7 @@ enum AerialMediaPreparationError: LocalizedError {
         case .invalidWorkingDirectory:
             "The selected native-wallpaper working directory is not writable."
         case .bookmarkResolutionFailed:
-            "Motionpaper could not securely resolve the imported video's saved file access."
+            "Drift could not securely resolve the imported video's saved file access."
         case .sourceIsNotRegularFile:
             "The imported video is missing, unreadable, or is not a regular file."
         case .encoderUnsupported:

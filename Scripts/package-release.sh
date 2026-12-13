@@ -27,11 +27,11 @@ if [[ "${MOTIONPAPER_SKIP_BUILD:-0}" != "1" ]]; then
     "${SCRIPT_DIR}/build-app.sh"
 fi
 
-APP_PATH="${BUILD_ROOT}/Release/Motionpaper.app"
+APP_PATH="${BUILD_ROOT}/Release/Drift.app"
 "${SCRIPT_DIR}/verify.sh" "${APP_PATH}"
 
 ARTIFACT_DIRECTORY="${BUILD_ROOT}/Artifacts"
-ARCHIVE_NAME="Motionpaper-${VERSION}-macOS-universal.zip"
+ARCHIVE_NAME="Drift-${VERSION}-macOS-universal.zip"
 ARCHIVE_PATH="${ARTIFACT_DIRECTORY}/${ARCHIVE_NAME}"
 CHECKSUM_PATH="${ARCHIVE_PATH}.sha256"
 /bin/mkdir -p "${ARTIFACT_DIRECTORY}"

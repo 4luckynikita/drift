@@ -7,14 +7,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - Six dark gradients: Obsidian, Graphite, Noir, Moonlight, Ember and Black Glass.
-- Three movement styles for gradients: Drift, Orbit and Wander. Gradients saved earlier keep Drift.
+- Three movement styles for gradients: Sway, Orbit and Wander. Gradients saved earlier keep Sway.
 - The Library is split into Gradients and Videos.
-- Import Video can add Apple's Aerials that macOS has already downloaded. Motionpaper keeps its own copy, because macOS deletes Aerial videos when it refreshes its list.
+- Import Video can add Apple's Aerials that macOS has already downloaded. Drift keeps its own copy, because macOS deletes Aerial videos when it refreshes its list.
 
 ### Changed
 
-- The lock screen shows a still of your wallpaper by default. Motionpaper sets it as the Mac's wallpaper, which Tahoe draws behind the lock screen. You can turn this off.
-- The native lock screen works on macOS 26.6.2 and can be tried on other Tahoe builds after a warning. When macOS drops it from the Aerial list, Motionpaper notices and adds it back instead of leaving a blank "?" wallpaper.
+- Motionpaper is now called Drift, with a new icon and a matching menu bar icon. Settings, the library and an installed native lock screen carry over, since the app's internal identifiers and its `Application Support/Motionpaper` folder are unchanged.
+- The lock screen shows a still of your wallpaper by default. Drift sets it as the Mac's wallpaper, which Tahoe draws behind the lock screen. You can turn this off.
+- The native lock screen works on macOS 26.6.2 and can be tried on other Tahoe builds after a warning. When macOS drops it from the Aerial list, Drift notices and adds it back instead of leaving a blank "?" wallpaper.
 - The native lock screen code is about 900 lines smaller. It restarts Apple's wallpaper agent after writing instead of pausing it during the write.
 - Gradients run at 30 fps unless the energy profile is Maximum, and displays showing the same gradient share the work. This roughly halves their CPU use.
 - The screen saver starts on the wallpaper's first frame, and changes apply without logging out.
@@ -54,6 +55,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 First release: a menu bar app for macOS 14 and later that plays local videos or a built-in gradient as a silent, looping wallpaper. It supports per-display Fill/Fit and focal point, keeps assignments when displays change, has Automatic, Battery Saver and Maximum energy profiles, pauses on lock, sleep, Low Power Mode and heat, and includes an optional screen saver. No accounts, analytics or uploads.
 
-[Unreleased]: https://github.com/4luckynikita/motionpaper/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/4luckynikita/motionpaper/releases/tag/v1.1.0
-[1.0.0]: https://github.com/4luckynikita/motionpaper/releases/tag/v1.0.0
+[Unreleased]: https://github.com/4luckynikita/drift/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/4luckynikita/drift/releases/tag/v1.1.0
+[1.0.0]: https://github.com/4luckynikita/drift/releases/tag/v1.0.0

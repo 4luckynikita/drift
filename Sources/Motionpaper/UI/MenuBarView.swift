@@ -137,7 +137,7 @@ struct MenuBarView: View {
                     ))
 
                 HStack {
-                    Button("Open Motionpaper…") {
+                    Button("Open Drift…") {
                         closePopover()
                         openStudio(.library)
                     }
