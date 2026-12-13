@@ -145,12 +145,11 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
             let image: CIImage
             switch renderSource {
             case .procedural(let definition):
-                // Snap to the frame interval so linked displays land on the
+                // Snap the clock to the frame interval so linked displays land on the
                 // same phase and share one color grid.
                 let frameInterval = 1 / Double(max(1, preferredFramesPerSecond))
-                let elapsed =
-                    (proceduralElapsed(at: CACurrentMediaTime()) / frameInterval).rounded(.down)
-                    * frameInterval
+                let frameTime = (CACurrentMediaTime() / frameInterval).rounded(.down) * frameInterval
+                let elapsed = proceduralElapsed(at: frameTime)
                 // ActiveRenderSource stores a repaired definition, so avoid the
                 // allocating repair path on every display frame.
                 let phase = ProceduralSceneGeometry.phase(
