@@ -41,7 +41,7 @@ If you separately enable the native Tahoe Lock Screen experiment, Motionpaper us
 
 `Prepared` contains a silent compatibility movie and PNG preview transcoded from an imported video or rendered from a built-in scene or saved custom gradient. The Apple Aerial directories receive an installed copy and a manifest entry containing the wallpaper's display title. `Backups` holds the pre-integration Aerial manifest and wallpaper store plus an ownership receipt containing generated identifiers, filenames, and SHA-256 hashes. The backup files can include wallpaper choices and local file URLs already present in those system-owned stores, so treat them as private local configuration. They are not uploaded.
 
-`Backups` also contains a small `.lifecycle.lock` file and may temporarily contain ownership-marked `.transaction*` rollback workspaces during activation, update, restore, or interrupted-operation recovery.
+`Backups` also contains a small `.lifecycle.lock` file, and may briefly hold `.staging-*` copies while a file is being written.
 
 Prepared files are removed after installation; recognized crash leftovers older than one day are reclaimed on a later launch. The original-file backups and ownership receipt remain only while the native integration is active and are removed after a successful, ownership-verified disable; the empty working directories and `.lifecycle.lock` may remain. Motionpaper does not restore an old wallpaper selection over a newer one that you chose after activation.
 

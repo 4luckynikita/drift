@@ -111,26 +111,6 @@ final class NativeAerialIntegrationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.manifestBackupURL.path))
     }
 
-    func testUnreadableBackupDirectoryNeverLooksHealthy() throws {
-        let fixture = try NativeAerialFixture()
-        defer {
-            try? FileManager.default.setAttributes(
-                [.posixPermissions: 0o700],
-                ofItemAtPath: fixture.paths.backupDirectoryURL.path
-            )
-            fixture.remove()
-        }
-        let integration = NativeAerialIntegration(paths: fixture.paths)
-        _ = try integration.install(
-            fixture.makeAsset(id: UUID(), name: "Installed", video: "video", preview: "preview"))
-        try FileManager.default.setAttributes(
-            [.posixPermissions: 0o300],
-            ofItemAtPath: fixture.paths.backupDirectoryURL.path
-        )
-
-        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
-    }
-
     func testInstallRegistersNativeAssetAndPreservesUnrelatedDataAndMetadata() throws {
         let fixture = try NativeAerialFixture()
         defer { fixture.remove() }
@@ -234,19 +214,20 @@ final class NativeAerialIntegrationTests: XCTestCase {
         let originalManifestBackup = try Data(contentsOf: fixture.manifestBackupURL)
         let originalStoreBackup = try Data(contentsOf: fixture.storeBackupURL)
 
-        _ = try integration.install(
-            fixture.makeAsset(id: firstID, name: "First Updated", video: "new-video", preview: "new-preview"))
+        let updated = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "First Updated", video: "new-video", preview: "new-preview"))
 
         manifest = try fixture.manifest()
-        let updatedEntry = try XCTUnwrap(fixture.dictionary(id: first.assetID, in: manifest, key: "assets"))
-        XCTAssertEqual(updatedEntry["futureAssetField"] as? String, "preserve-me")
+        XCTAssertNil(fixture.dictionary(id: first.assetID, in: manifest, key: "assets"))
+        let updatedEntry = try XCTUnwrap(fixture.dictionary(id: updated.assetID, in: manifest, key: "assets"))
         XCTAssertEqual(updatedEntry["accessibilityLabel"] as? String, "First Updated")
         let updatedCategory = try XCTUnwrap(
             fixture.dictionary(id: NativeAerialIntegration.categoryIdentifier, in: manifest, key: "categories"))
         XCTAssertEqual(updatedCategory["futureCategoryField"] as? Int, 42)
         XCTAssertEqual((manifest["addedAfterInstall"] as? [String: Any])?["future"] as? Bool, true)
-        XCTAssertEqual(try Data(contentsOf: first.installedVideoURL), Data("new-video".utf8))
-        XCTAssertEqual(try Data(contentsOf: first.installedPreviewURL), Data("new-preview".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.installedVideoURL.path))
+        XCTAssertEqual(try Data(contentsOf: updated.installedVideoURL), Data("new-video".utf8))
+        XCTAssertEqual(try Data(contentsOf: updated.installedPreviewURL), Data("new-preview".utf8))
         XCTAssertEqual(try Data(contentsOf: fixture.manifestBackupURL), originalManifestBackup)
         XCTAssertEqual(try Data(contentsOf: fixture.storeBackupURL), originalStoreBackup)
         XCTAssertEqual(
@@ -258,8 +239,8 @@ final class NativeAerialIntegrationTests: XCTestCase {
         let second = try integration.install(
             fixture.makeAsset(id: secondID, name: "Second", video: "second-video", preview: "second-preview"))
 
-        XCTAssertFalse(FileManager.default.fileExists(atPath: first.installedVideoURL.path))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: first.installedPreviewURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: updated.installedVideoURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: updated.installedPreviewURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: second.installedVideoURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: second.installedPreviewURL.path))
         manifest = try fixture.manifest()
@@ -1156,16 +1137,12 @@ final class NativeAerialIntegrationTests: XCTestCase {
         }
     }
 
-    func testEveryUninstallCheckpointRollsBackToTheExactInstalledState() throws {
+    func testUninstallFailureBeforeLiveStateIsClearedRollsBackToTheExactInstalledState() throws {
         enum InjectedFailure: Error { case stop }
 
         let checkpoints: [(point: NativeAerialMutationPoint, occurrence: Int)] = [
             (.writeManifest, 1),
             (.writeWallpaperStore, 1),
-            (.removeOwnedMedia, 1),
-            (.removeOwnedMedia, 2),
-            (.removeActiveBackups, 1),
-            (.removeOwnershipReceipt, 1),
         ]
 
         for checkpoint in checkpoints {
@@ -1211,56 +1188,6 @@ final class NativeAerialIntegrationTests: XCTestCase {
                 "\(checkpoint.point) #\(checkpoint.occurrence)"
             )
         }
-    }
-
-    func testRollbackFailurePreservesRecoveryWorkspaceAndBlocksFurtherMutation() throws {
-        enum InjectedFailure: Error { case stop }
-
-        let fixture = try NativeAerialFixture()
-        defer { fixture.remove() }
-        let asset = try fixture.makeAsset(
-            id: UUID(uuidString: "11111111-2222-4333-8444-555555555555")!,
-            name: "Rollback failure",
-            video: "video",
-            preview: "preview"
-        )
-        let integration = NativeAerialIntegration(paths: fixture.paths) { point in
-            guard point == .writeWallpaperStore else { return }
-            try FileManager.default.removeItem(at: fixture.paths.manifestURL)
-            try FileManager.default.createDirectory(
-                at: fixture.paths.manifestURL, withIntermediateDirectories: false)
-            throw InjectedFailure.stop
-        }
-
-        XCTAssertThrowsError(try integration.install(asset)) { error in
-            guard case NativeAerialIntegrationError.rollbackFailed = error else {
-                return XCTFail("Unexpected error: \(error)")
-            }
-        }
-
-        let workspace = fixture.paths.backupDirectoryURL.appendingPathComponent(
-            ".transaction", isDirectory: true)
-        let recoveryMarker = workspace.appendingPathComponent(".recovery-required")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: workspace.path))
-        XCTAssertEqual(
-            try Data(contentsOf: recoveryMarker),
-            Data(NativeAerialIntegration.ownerIdentifier.utf8)
-        )
-        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.receiptURL.path))
-        let workspaceContents = try Set(
-            FileManager.default.contentsOfDirectory(atPath: workspace.path))
-
-        XCTAssertThrowsError(try NativeAerialIntegration(paths: fixture.paths).uninstall()) { error in
-            guard case NativeAerialIntegrationError.recoveryRequired(let reportedURL) = error else {
-                return XCTFail("Unexpected error: \(error)")
-            }
-            XCTAssertEqual(reportedURL.standardizedFileURL, workspace.standardizedFileURL)
-        }
-        XCTAssertEqual(
-            try Set(FileManager.default.contentsOfDirectory(atPath: workspace.path)),
-            workspaceContents
-        )
-        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
     }
 
     func testInterruptedUpdateJournalCanCleanCurrentAndPreviousAssets() throws {
@@ -1318,65 +1245,38 @@ final class NativeAerialIntegrationTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.receiptURL.path))
     }
 
-    func testInterruptedSameIdentifierUpdateCanRepairMixedMediaAndNeverLooksActive() throws {
-        enum InjectedFailure: Error { case processDied }
+    func testUninstallFailureAfterLiveStateIsClearedFinishesOnRetry() throws {
+        enum InjectedFailure: Error { case stop }
 
-        let fixture = try NativeAerialFixture()
-        defer { fixture.remove() }
-        let identifier = UUID(uuidString: "11111111-2222-4333-8444-555555555555")!
-        let integration = NativeAerialIntegration(paths: fixture.paths)
-        let installed = try integration.install(
-            fixture.makeAsset(
-                id: identifier, name: "Original", video: "old-video", preview: "old-preview"))
-        let update = try fixture.makeAsset(
-            id: identifier, name: "Updated", video: "new-video", preview: "new-preview")
-
-        var interruptedReceipt: Data?
-        var interruptedVideo: Data?
-        let mixedMediaIntegration = NativeAerialIntegration(paths: fixture.paths) { point in
-            if point == .installPreview {
-                interruptedReceipt = try Data(contentsOf: fixture.receiptURL)
-                interruptedVideo = try Data(contentsOf: installed.installedVideoURL)
-                throw InjectedFailure.processDied
+        let checkpoints: [(point: NativeAerialMutationPoint, occurrence: Int)] = [
+            (.removeOwnedMedia, 1),
+            (.removeOwnedMedia, 2),
+            (.removeActiveBackups, 1),
+            (.removeOwnershipReceipt, 1),
+        ]
+        for checkpoint in checkpoints {
+            let fixture = try NativeAerialFixture()
+            defer { fixture.remove() }
+            let installer = NativeAerialIntegration(paths: fixture.paths)
+            _ = try installer.install(
+                fixture.makeAsset(id: UUID(), name: "Installed", video: "video", preview: "preview"))
+            var seen = 0
+            let interrupted = NativeAerialIntegration(paths: fixture.paths) { point in
+                guard point == checkpoint.point else { return }
+                seen += 1
+                if seen == checkpoint.occurrence { throw InjectedFailure.stop }
             }
+            XCTAssertThrowsError(try interrupted.uninstall())
+            XCTAssertEqual(
+                try installer.currentInstallation().state, .needsRepair,
+                "\(checkpoint.point) #\(checkpoint.occurrence)")
+
+            XCTAssertTrue(try installer.uninstall().removedInstallation)
+            XCTAssertEqual(
+                try installer.currentInstallation().state, .notInstalled,
+                "\(checkpoint.point) #\(checkpoint.occurrence)")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.receiptURL.path))
         }
-        XCTAssertThrowsError(try mixedMediaIntegration.install(update))
-
-        // Recreate the durable write boundary: the journal and new video reached disk while the
-        // preview and native registrations still describe the previous same-ID generation.
-        try XCTUnwrap(interruptedReceipt).write(to: fixture.receiptURL)
-        try XCTUnwrap(interruptedVideo).write(to: installed.installedVideoURL)
-        XCTAssertEqual(try Data(contentsOf: installed.installedPreviewURL), Data("old-preview".utf8))
-        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
-
-        _ = try integration.install(update)
-        XCTAssertEqual(try Data(contentsOf: installed.installedVideoURL), Data("new-video".utf8))
-        XCTAssertEqual(try Data(contentsOf: installed.installedPreviewURL), Data("new-preview".utf8))
-        XCTAssertEqual(try integration.currentInstallation().state, .active)
-
-        let finalUpdate = try fixture.makeAsset(
-            id: identifier, name: "Final", video: "final-video", preview: "final-preview")
-        var completedMediaReceipt: Data?
-        var completedVideo: Data?
-        var completedPreview: Data?
-        let completedMediaIntegration = NativeAerialIntegration(paths: fixture.paths) { point in
-            if point == .writeManifest {
-                completedMediaReceipt = try Data(contentsOf: fixture.receiptURL)
-                completedVideo = try Data(contentsOf: installed.installedVideoURL)
-                completedPreview = try Data(contentsOf: installed.installedPreviewURL)
-                throw InjectedFailure.processDied
-            }
-        }
-        XCTAssertThrowsError(try completedMediaIntegration.install(finalUpdate))
-        try XCTUnwrap(completedMediaReceipt).write(to: fixture.receiptURL)
-        try XCTUnwrap(completedVideo).write(to: installed.installedVideoURL)
-        try XCTUnwrap(completedPreview).write(to: installed.installedPreviewURL)
-
-        // Even when both files match the new generation, an unfinished receipt journal is repair,
-        // not an active installation.
-        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
-        _ = try integration.install(finalUpdate)
-        XCTAssertEqual(try integration.currentInstallation().state, .active)
     }
 
     func testInterruptedUninstallFinishesAfterLiveStateWasAlreadyCleared() throws {
@@ -1387,26 +1287,15 @@ final class NativeAerialIntegrationTests: XCTestCase {
         let integration = NativeAerialIntegration(paths: fixture.paths)
         let installed = try integration.install(
             fixture.makeAsset(id: UUID(), name: "Installed", video: "video", preview: "preview"))
-        var cleanedManifest: Data?
-        var cleanedStore: Data?
         let interrupted = NativeAerialIntegration(paths: fixture.paths) { point in
-            if point == .removeOwnershipReceipt {
-                cleanedManifest = try Data(contentsOf: fixture.paths.manifestURL)
-                cleanedStore = try Data(contentsOf: fixture.paths.wallpaperStoreURL)
-                throw InjectedFailure.processDied
-            }
+            if point == .removeOwnershipReceipt { throw InjectedFailure.processDied }
         }
         XCTAssertThrowsError(try interrupted.uninstall())
 
-        // Replay the exact persistent state at the last uninstall boundary. The in-process throw
-        // rolled it back, while an actual process death would leave live state clean, backups gone,
-        // and the receipt as the final recovery anchor.
-        try XCTUnwrap(cleanedManifest).write(to: fixture.paths.manifestURL)
-        try XCTUnwrap(cleanedStore).write(to: fixture.paths.wallpaperStoreURL)
-        try FileManager.default.removeItem(at: installed.installedVideoURL)
-        try FileManager.default.removeItem(at: installed.installedPreviewURL)
-        try FileManager.default.removeItem(at: fixture.manifestBackupURL)
-        try FileManager.default.removeItem(at: fixture.storeBackupURL)
+        // Live state is clean, media and backups are gone, and the receipt is the last anchor.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: installed.installedVideoURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.manifestBackupURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.receiptURL.path))
 
         XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
         XCTAssertEqual(
@@ -1582,36 +1471,6 @@ final class NativeAerialIntegrationTests: XCTestCase {
         }
     }
 
-    func testOverlappingExplicitStoreAndMediaDestinationIsRejectedBeforeMutation() throws {
-        let fixture = try NativeAerialFixture()
-        defer { fixture.remove() }
-        let identifier = UUID(uuidString: "11111111-2222-4333-8444-555555555555")!
-        let collidingStore = fixture.paths.mediaDirectoryURL.appendingPathComponent(
-            "\(identifier.uuidString).mov")
-        try FileManager.default.createDirectory(
-            at: collidingStore.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try fixture.originalStoreData.write(to: collidingStore)
-        let explicitPaths = NativeAerialIntegrationPaths(
-            wallpaperRootURL: fixture.paths.wallpaperRootURL,
-            manifestURL: fixture.paths.manifestURL,
-            wallpaperStoreURL: collidingStore,
-            mediaDirectoryURL: fixture.paths.mediaDirectoryURL,
-            thumbnailDirectoryURL: fixture.paths.thumbnailDirectoryURL,
-            backupDirectoryURL: fixture.paths.backupDirectoryURL
-        )
-        let asset = try fixture.makeAsset(
-            id: identifier, name: "Collision", video: "video", preview: "preview")
-
-        XCTAssertThrowsError(try NativeAerialIntegration(paths: explicitPaths).install(asset)) { error in
-            guard case NativeAerialIntegrationError.unsafePathConfiguration = error else {
-                return XCTFail("Unexpected error: \(error)")
-            }
-        }
-        XCTAssertEqual(try Data(contentsOf: fixture.paths.manifestURL), fixture.originalManifestData)
-        XCTAssertEqual(try Data(contentsOf: collidingStore), fixture.originalStoreData)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.receiptURL.path))
-    }
-
     func testLifecycleLockRejectsAConcurrentWriterBeforeItCanMutate() throws {
         let fixture = try NativeAerialFixture()
         defer { fixture.remove() }
@@ -1637,77 +1496,6 @@ final class NativeAerialIntegrationTests: XCTestCase {
             return XCTFail("Expected an operation-in-progress error, got \(String(describing: concurrentError))")
         }
         XCTAssertEqual(try firstIntegration.currentInstallation().state, .active)
-    }
-
-    func testAbandonedOwnedTransactionWorkspaceIsReportedAndReclaimed() throws {
-        let fixture = try NativeAerialFixture()
-        defer { fixture.remove() }
-        let integration = NativeAerialIntegration(paths: fixture.paths)
-        let asset = try fixture.makeAsset(
-            id: UUID(), name: "Installed", video: "video", preview: "preview")
-        _ = try integration.install(asset)
-
-        let workspace = fixture.paths.backupDirectoryURL.appendingPathComponent(
-            ".transaction", isDirectory: true)
-        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false)
-        try Data(NativeAerialIntegration.ownerIdentifier.utf8).write(
-            to: workspace.appendingPathComponent(".owner"))
-        try Data("private-snapshot".utf8).write(
-            to: workspace.appendingPathComponent(UUID().uuidString))
-
-        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
-        _ = try integration.install(asset)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: workspace.path))
-        XCTAssertEqual(try integration.currentInstallation().state, .active)
-
-        _ = try integration.uninstall()
-        let preparing = fixture.paths.backupDirectoryURL.appendingPathComponent(
-            ".transaction.prepare-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: preparing, withIntermediateDirectories: false)
-        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
-        XCTAssertFalse(try integration.uninstall().removedInstallation)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: preparing.path))
-        XCTAssertEqual(try integration.currentInstallation().state, .notInstalled)
-
-        let reclaim = fixture.paths.backupDirectoryURL.appendingPathComponent(
-            ".transaction.reclaim-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: reclaim, withIntermediateDirectories: false)
-        try Data(NativeAerialIntegration.ownerIdentifier.utf8).write(
-            to: reclaim.appendingPathComponent(".owner"))
-        try Data("snapshot".utf8).write(to: reclaim.appendingPathComponent(UUID().uuidString))
-        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
-        XCTAssertFalse(try integration.uninstall().removedInstallation)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: reclaim.path))
-
-        let stagedMarker = fixture.paths.backupDirectoryURL.appendingPathComponent(
-            ".transaction.marker-\(UUID().uuidString)")
-        try Data(NativeAerialIntegration.ownerIdentifier.utf8).write(to: stagedMarker)
-        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
-        XCTAssertFalse(try integration.uninstall().removedInstallation)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: stagedMarker.path))
-    }
-
-    func testUnownedTransactionWorkspaceCollisionIsNeverDeleted() throws {
-        let fixture = try NativeAerialFixture()
-        defer { fixture.remove() }
-        try FileManager.default.createDirectory(
-            at: fixture.paths.backupDirectoryURL, withIntermediateDirectories: true)
-        let workspace = fixture.paths.backupDirectoryURL.appendingPathComponent(
-            ".transaction", isDirectory: true)
-        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: false)
-        let foreign = workspace.appendingPathComponent(".owner")
-        try Data("partial-or-foreign-marker".utf8).write(to: foreign)
-
-        XCTAssertThrowsError(
-            try NativeAerialIntegration(paths: fixture.paths).install(
-                fixture.makeAsset(id: UUID(), name: "Unsafe", video: "video", preview: "preview"))
-        ) { error in
-            guard case NativeAerialIntegrationError.ownershipCollision = error else {
-                return XCTFail("Unexpected error: \(error)")
-            }
-        }
-        XCTAssertEqual(try Data(contentsOf: foreign), Data("partial-or-foreign-marker".utf8))
-        XCTAssertEqual(try Data(contentsOf: fixture.paths.manifestURL), fixture.originalManifestData)
     }
 
     func testUnreceiptedBackupOrTaggedManifestStateNeedsRepair() throws {

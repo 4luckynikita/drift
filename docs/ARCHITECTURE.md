@@ -220,7 +220,7 @@ Motionpaper-owned recovery state is held at:
 ~/Library/Application Support/Motionpaper/Native Lock Screen/Prepared/
 ```
 
-The backup directory also contains a persistent `.lifecycle.lock` and may briefly contain ownership-marked `.transaction*` rollback workspaces. These serialize multiple app instances and make interrupted filesystem operations detectable.
+The backup directory also contains a persistent `.lifecycle.lock`, which serializes native operations across app instances.
 
 The preparation pipeline produces a silent `.mov` with exactly one HEVC Main 10 video track, conservative seek/key-frame properties, and a validated PNG preview. It does not alter imported source media. Built-in and custom procedural wallpapers are rendered locally into this same format from the canonical desktop scene graph, with the saved gradient speed baked into the movie duration.
 
