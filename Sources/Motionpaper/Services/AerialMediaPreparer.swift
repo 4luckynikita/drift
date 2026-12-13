@@ -45,23 +45,6 @@ struct AerialMediaPreparationConfiguration: Sendable {
     var previewMaximumLongEdge = 1_280
 
     static let production = AerialMediaPreparationConfiguration()
-
-    /// A small-output seam intended for integration tests and codec capability checks.
-    static func validation(
-        width: Int = 320,
-        height: Int = 180,
-        frameRate: Int = 6,
-        duration: Double = 0.5
-    ) -> AerialMediaPreparationConfiguration {
-        AerialMediaPreparationConfiguration(
-            maximumLongEdge: max(width, height),
-            proceduralWidth: width,
-            proceduralHeight: height,
-            proceduralFrameRate: frameRate,
-            proceduralDuration: duration,
-            previewMaximumLongEdge: max(width, height)
-        )
-    }
 }
 
 enum AerialMediaPreparationError: LocalizedError {
@@ -573,7 +556,6 @@ private final class AerialMediaPreparationWorker {
     }
 
     func prepare() async throws -> PreparedAerialMedia {
-        try validateConfiguration()
         try prepareWorkingDirectory()
         try Task.checkCancellation()
 
@@ -1135,32 +1117,6 @@ private final class AerialMediaPreparationWorker {
             throw error
         } catch {
             throw AerialMediaPreparationError.invalidWorkingDirectory
-        }
-    }
-
-    private func validateConfiguration() throws {
-        guard configuration.maximumLongEdge >= 2,
-            configuration.maximumLongEdge <= 7_680,
-            configuration.proceduralWidth >= 2,
-            configuration.proceduralHeight >= 2,
-            configuration.proceduralWidth <= configuration.maximumLongEdge,
-            configuration.proceduralHeight <= configuration.maximumLongEdge
-        else {
-            throw AerialMediaPreparationError.invalidConfiguration("the pixel dimensions are out of range")
-        }
-        guard (2...60).contains(configuration.proceduralFrameRate) else {
-            throw AerialMediaPreparationError.invalidConfiguration("the frame rate must be between 2 and 60 fps")
-        }
-        guard configuration.proceduralDuration.isFinite,
-            configuration.proceduralDuration >= 2 / Double(configuration.proceduralFrameRate),
-            configuration.proceduralDuration <= 300
-        else {
-            throw AerialMediaPreparationError.invalidConfiguration("the loop duration is out of range")
-        }
-        guard configuration.previewMaximumLongEdge >= 64,
-            configuration.previewMaximumLongEdge <= configuration.maximumLongEdge
-        else {
-            throw AerialMediaPreparationError.invalidConfiguration("the preview dimensions are out of range")
         }
     }
 

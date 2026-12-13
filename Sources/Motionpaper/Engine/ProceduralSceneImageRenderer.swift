@@ -26,10 +26,6 @@ enum ProceduralSceneRenderingError: LocalizedError {
 final class ProceduralSceneRenderWorkspace {
     private var upscale: CIFilter?
 
-    /// Exposed internally for the developer performance gate. A warm workspace
-    /// must reach a stable count instead of constructing filters every frame.
-    var allocatedFilterCount: Int { upscale == nil ? 0 : 1 }
-
     func bicubicUpscale() throws -> CIFilter {
         if upscale == nil {
             upscale = CIFilter(name: "CIBicubicScaleTransform")
@@ -185,25 +181,7 @@ enum ProceduralSceneImageRenderer {
         let workspace = proposedWorkspace ?? ProceduralSceneRenderWorkspace()
         let width = ProceduralColorField.gridWidth
         let height = ProceduralColorField.gridHeight
-        let bytesPerRow = width * 4 * MemoryLayout<Float>.size
-        // A fresh buffer per frame: Core Image reads it lazily at render time.
-        var pixels = Data(count: bytesPerRow * height)
-        pixels.withUnsafeMutableBytes { raw in
-            ProceduralColorField.render(
-                phase: phase,
-                repairedDefinition: definition,
-                width: width,
-                height: height,
-                into: raw.bindMemory(to: Float.self)
-            )
-        }
-        let grid = CIImage(
-            bitmapData: pixels,
-            bytesPerRow: bytesPerRow,
-            size: CGSize(width: width, height: height),
-            format: .RGBAf,
-            colorSpace: linearSRGB
-        )
+        let grid = self.grid(definition: definition, phase: phase)
 
         let scaleY = bounds.height / CGFloat(height)
         let scaleX = bounds.width / CGFloat(width)
@@ -220,6 +198,42 @@ enum ProceduralSceneImageRenderer {
             .cropped(to: bounds)
     }
 
+    /// The CPU-computed color grid for one phase. Displays showing the same
+    /// gradient draw the same phase, so the last grid is kept and reused.
+    private static func grid(definition: ProceduralGradientDefinition, phase: Double) -> CIImage {
+        lastGridLock.lock()
+        defer { lastGridLock.unlock() }
+        if let last = lastGrid, last.phase == phase, last.definition == definition {
+            return last.image
+        }
+        let width = ProceduralColorField.gridWidth
+        let height = ProceduralColorField.gridHeight
+        let bytesPerRow = width * 4 * MemoryLayout<Float>.size
+        // A fresh buffer per grid: Core Image reads it lazily at render time.
+        var pixels = Data(count: bytesPerRow * height)
+        pixels.withUnsafeMutableBytes { raw in
+            ProceduralColorField.render(
+                phase: phase,
+                repairedDefinition: definition,
+                width: width,
+                height: height,
+                into: raw.bindMemory(to: Float.self)
+            )
+        }
+        let image = CIImage(
+            bitmapData: pixels,
+            bytesPerRow: bytesPerRow,
+            size: CGSize(width: width, height: height),
+            format: .RGBAf,
+            colorSpace: linearSRGB
+        )
+        lastGrid = (definition, phase, image)
+        return image
+    }
+
+    private static let lastGridLock = NSLock()
+    nonisolated(unsafe) private static var lastGrid:
+        (definition: ProceduralGradientDefinition, phase: Double, image: CIImage)?
     private static let linearSRGB = CGColorSpace(name: CGColorSpace.linearSRGB)!
 }
 

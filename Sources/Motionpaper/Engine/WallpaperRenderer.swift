@@ -45,39 +45,10 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
     private var proceduralClockIsRunning = true
     private var oneFrameRequestIsScheduled = false
     private var requestedAnimationActive = false
-    private var pausedSnapshotImage: CGImage?
     private var configurationDeferralDepth = 0
     private var hasDeferredFrameRequest = false
 
-    /// Used by the deterministic screenshot command to verify that a paused,
-    /// offscreen SwiftUI preview has produced canonical pixels without relying
-    /// on CAMetalLayer readback support.
-    private(set) var hasPausedSnapshot = false
-    var pausedSnapshotHasColorVariation: Bool {
-        guard let image = pausedSnapshotImage,
-            let data = image.dataProvider?.data,
-            let bytes = CFDataGetBytePtr(data),
-            image.bitsPerPixel >= 32,
-            image.width > 1,
-            image.height > 1
-        else { return false }
-
-        var minimum = UInt8.max
-        var maximum = UInt8.min
-        let bytesPerPixel = image.bitsPerPixel / 8
-        for yStep in 1...7 {
-            let y = min(image.height - 1, image.height * yStep / 8)
-            for xStep in 1...7 {
-                let x = min(image.width - 1, image.width * xStep / 8)
-                let offset = y * image.bytesPerRow + x * bytesPerPixel
-                for component in 0..<3 {
-                    minimum = min(minimum, bytes[offset + component])
-                    maximum = max(maximum, bytes[offset + component])
-                }
-            }
-        }
-        return Int(maximum) - Int(minimum) >= 8
-    }
+    private var hasPausedSnapshot = false
 
     var renderSource: ActiveRenderSource = .procedural(ProceduralScene.aurora.definition) {
         didSet { updateSourceAppearance() }
@@ -174,7 +145,12 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
             let image: CIImage
             switch renderSource {
             case .procedural(let definition):
-                let elapsed = proceduralElapsed(at: CACurrentMediaTime())
+                // Snap to the frame interval so linked displays land on the
+                // same phase and share one color grid.
+                let frameInterval = 1 / Double(max(1, preferredFramesPerSecond))
+                let elapsed =
+                    (proceduralElapsed(at: CACurrentMediaTime()) / frameInterval).rounded(.down)
+                    * frameInterval
                 // ActiveRenderSource stores a repaired definition, so avoid the
                 // allocating repair path on every display frame.
                 let phase = ProceduralSceneGeometry.phase(
@@ -457,7 +433,6 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
             )
         else { return }
 
-        pausedSnapshotImage = snapshot
         pausedSnapshotView.image = snapshot
         pausedSnapshotView.isHidden = false
         hasPausedSnapshot = true
@@ -467,7 +442,6 @@ final class WallpaperRenderView: MTKView, MTKViewDelegate {
         guard hasPausedSnapshot || !pausedSnapshotView.isHidden else { return }
         pausedSnapshotView.isHidden = true
         pausedSnapshotView.image = nil
-        pausedSnapshotImage = nil
         hasPausedSnapshot = false
     }
 
