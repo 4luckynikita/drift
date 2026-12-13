@@ -80,7 +80,7 @@ You need Xcode with the macOS 14 SDK or later.
 
 ```sh
 git clone https://github.com/4luckynikita/drift.git
-cd motionpaper
+cd drift
 make build
 open build/Release/Drift.app
 ```

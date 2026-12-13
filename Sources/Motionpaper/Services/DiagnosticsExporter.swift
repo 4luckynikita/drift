@@ -48,7 +48,7 @@ enum DiagnosticsExporter {
         ].compactMap { $0 }.joined(separator: "\n")
 
         return """
-            Motionpaper Diagnostics
+            Drift Diagnostics
             =======================
             Generated: \(ISO8601DateFormatter().string(from: Date()))
             App version: \(version)
