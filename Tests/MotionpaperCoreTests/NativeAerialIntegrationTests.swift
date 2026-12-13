@@ -1279,6 +1279,112 @@ final class NativeAerialIntegrationTests: XCTestCase {
         }
     }
 
+    func testDeferredUpdateKeepsTheOldAssetRestorableIfTheAgentBringsItBack() throws {
+        let fixture = try NativeAerialFixture()
+        defer { fixture.remove() }
+        let integration = NativeAerialIntegration(paths: fixture.paths)
+        let original = try Data(contentsOf: fixture.paths.wallpaperStoreURL)
+        let first = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "First", video: "first-video", preview: "first-preview"))
+        let storeSelectingFirst = try Data(contentsOf: fixture.paths.wallpaperStoreURL)
+
+        _ = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "Second", video: "second-video", preview: "second-preview"),
+            deferringCleanup: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.installedVideoURL.path))
+
+        // WallpaperAgent saves its cached selection of the first asset over the new store.
+        try storeSelectingFirst.write(to: fixture.paths.wallpaperStoreURL)
+        XCTAssertThrowsError(try integration.finishInstall()) { error in
+            guard case NativeAerialIntegrationError.wallpaperSelectionChanged = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+
+        // The first asset is still on record, so restore puts back the original selection.
+        XCTAssertTrue(try integration.uninstall().restoredWallpaperSelection)
+        let restored = try fixture.wallpaperStore()
+        let baseline = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: original, format: nil) as? [String: Any])
+        for key in ["AllSpacesAndDisplays", "SystemDefault"] {
+            XCTAssertEqual(restored[key] as? NSDictionary, baseline[key] as? NSDictionary, key)
+        }
+        XCTAssertEqual(try integration.currentInstallation().state, .notInstalled)
+    }
+
+    func testDeferredUpdateFinishesOnceTheNewSelectionHolds() throws {
+        let fixture = try NativeAerialFixture()
+        defer { fixture.remove() }
+        let integration = NativeAerialIntegration(paths: fixture.paths)
+        let first = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "First", video: "first-video", preview: "first-preview"))
+        _ = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "Second", video: "second-video", preview: "second-preview"),
+            deferringCleanup: true)
+        XCTAssertEqual(try integration.currentInstallation().state, .needsRepair)
+        XCTAssertTrue(try integration.wallpaperStoreSelectsInstalledAsset())
+
+        try integration.finishInstall()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.installedVideoURL.path))
+        XCTAssertEqual(try integration.currentInstallation().state, .active)
+    }
+
+    func testDeferredRestoreKeepsRecoveryRecordsIfTheAgentBringsTheSelectionBack() throws {
+        let fixture = try NativeAerialFixture()
+        defer { fixture.remove() }
+        let integration = NativeAerialIntegration(paths: fixture.paths)
+        let original = try Data(contentsOf: fixture.paths.wallpaperStoreURL)
+        _ = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "Installed", video: "video", preview: "preview"))
+        let storeSelectingAsset = try Data(contentsOf: fixture.paths.wallpaperStoreURL)
+
+        _ = try integration.uninstall(keepingRecoveryRecords: true)
+        XCTAssertTrue(try integration.liveStateIsCleared())
+        try storeSelectingAsset.write(to: fixture.paths.wallpaperStoreURL)
+        XCTAssertFalse(try integration.liveStateIsCleared())
+        XCTAssertThrowsError(try integration.finishUninstall())
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.receiptURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.storeBackupURL.path))
+
+        XCTAssertTrue(try integration.uninstall().restoredWallpaperSelection)
+        let restored = try fixture.wallpaperStore()
+        let baseline = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: original, format: nil) as? [String: Any])
+        for key in ["AllSpacesAndDisplays", "SystemDefault"] {
+            XCTAssertEqual(restored[key] as? NSDictionary, baseline[key] as? NSDictionary, key)
+        }
+        XCTAssertEqual(try integration.currentInstallation().state, .notInstalled)
+    }
+
+    func testDeferredRestoreFinishesOnceTheLiveStateIsClear() throws {
+        let fixture = try NativeAerialFixture()
+        defer { fixture.remove() }
+        let integration = NativeAerialIntegration(paths: fixture.paths)
+        _ = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "Installed", video: "video", preview: "preview"))
+        _ = try integration.uninstall(keepingRecoveryRecords: true)
+        try integration.finishUninstall()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.receiptURL.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.manifestBackupURL.path))
+        XCTAssertEqual(try integration.currentInstallation().state, .notInstalled)
+    }
+
+    func testUnrecognizedStagingNamesAreLeftAlone() throws {
+        let fixture = try NativeAerialFixture()
+        defer { fixture.remove() }
+        let integration = NativeAerialIntegration(paths: fixture.paths)
+        try FileManager.default.createDirectory(
+            at: fixture.paths.backupDirectoryURL, withIntermediateDirectories: true)
+        let foreign = fixture.paths.backupDirectoryURL.appendingPathComponent(".staging-notes")
+        let leftover = fixture.paths.backupDirectoryURL.appendingPathComponent(".staging-\(UUID().uuidString)")
+        try Data("keep".utf8).write(to: foreign)
+        try Data("stale".utf8).write(to: leftover)
+        _ = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "Installed", video: "video", preview: "preview"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: foreign.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftover.path))
+    }
+
     func testInterruptedUninstallFinishesAfterLiveStateWasAlreadyCleared() throws {
         enum InjectedFailure: Error { case processDied }
 

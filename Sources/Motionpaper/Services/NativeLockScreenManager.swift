@@ -64,7 +64,7 @@ final class NativeLockScreenManager: ObservableObject {
             case .operationInProgress:
                 "Another Native Lock Screen operation is still finishing."
             case .wallpaperServiceReloadFailed(let name, let status):
-                "macOS did not accept the request to start \(name) after the guarded wallpaper transaction (status \(status)). The owned files remain recoverable; refresh this page before retrying or restoring."
+                "macOS did not accept the request to start \(name) after updating the wallpaper files (status \(status)). The owned files remain recoverable; refresh this page before retrying or restoring."
             case .wallpaperServiceInspectionFailed(let status):
                 "Motionpaper could not safely inspect the current user's wallpaper processes (status \(status)). Any owned files remain recoverable; refresh this page before retrying or restoring."
             case .insufficientDiskSpace(let required, let available):
@@ -345,7 +345,8 @@ final class NativeLockScreenManager: ObservableObject {
                     try Task.checkCancellation()
                     return try NativeAerialIntegration(paths: paths).install(
                         asset,
-                        selectionPolicy: selectionPolicy
+                        selectionPolicy: selectionPolicy,
+                        deferringCleanup: true
                     )
                 } verify: { installation in
                     try await Self.waitForInstalledSelection(
@@ -395,7 +396,7 @@ final class NativeLockScreenManager: ObservableObject {
                     verificationFailure: ManagerError.restorationCouldNotBeVerified
                 ) {
                     try Task.checkCancellation()
-                    return try NativeAerialIntegration(paths: paths).uninstall()
+                    return try NativeAerialIntegration(paths: paths).uninstall(keepingRecoveryRecords: true)
                 } verify: { _ in
                     try await Self.waitForRestoredState(paths: paths)
                 }
@@ -635,6 +636,8 @@ final class NativeLockScreenManager: ObservableObject {
                 (try? NativeAerialIntegration(paths: paths).wallpaperStoreSelectsInstalledAsset()) ?? false
             })
         else { return nil }
+        // Only now, with the restarted agent holding the new selection, let go of the old asset.
+        try NativeAerialIntegration(paths: paths).finishInstall()
         let status = try NativeAerialIntegration(paths: paths).currentInstallation()
         guard status.state == .active,
             status.wallpaperStoreSelectsAsset,
@@ -648,16 +651,19 @@ final class NativeLockScreenManager: ObservableObject {
     ) async throws -> NativeAerialInstallationStatus? {
         guard
             try await waitForWallpaperAgent(until: {
-                (try? NativeAerialIntegration(paths: paths).currentInstallation().state) == .notInstalled
+                (try? NativeAerialIntegration(paths: paths).liveStateIsCleared()) ?? false
             })
         else { return nil }
+        // Only now, with the restarted agent off Motionpaper's asset, drop the backups and receipt.
+        try NativeAerialIntegration(paths: paths).finishUninstall()
         let status = try NativeAerialIntegration(paths: paths).currentInstallation()
         guard status.state == .notInstalled, !status.wallpaperStoreSelectsAsset else { return nil }
         return status
     }
 
-    /// Waits up to eight seconds for a running WallpaperAgent and `condition` to hold for a full
-    /// second, long enough for a restarted agent to have rewritten its store if it was going to.
+    /// Waits up to eight seconds for a running WallpaperAgent and `condition` to hold across five
+    /// samples a quarter second apart (one second), long enough for a restarted agent to have
+    /// rewritten its store if it was going to.
     nonisolated private static func waitForWallpaperAgent(
         until condition: @escaping @Sendable () -> Bool
     ) async throws -> Bool {
@@ -665,7 +671,7 @@ final class NativeLockScreenManager: ObservableObject {
         for _ in 0..<32 {
             if try !runningProcessIdentifiers(named: "WallpaperAgent").isEmpty, condition() {
                 consecutiveSamples += 1
-                if consecutiveSamples >= 4 { return true }
+                if consecutiveSamples >= 5 { return true }
             } else {
                 consecutiveSamples = 0
             }
