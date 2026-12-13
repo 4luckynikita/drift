@@ -58,8 +58,13 @@ enum AppleAerialLibrary {
             == copiesDirectory.standardizedFileURL.path
     }
 
-    /// Deletes a copy and its per-asset folder.
+    /// Deletes a copy, and its per-asset folder once that is empty.
     static func removeCopy(at url: URL) {
-        try? FileManager.default.removeItem(at: url.standardizedFileURL.deletingLastPathComponent())
+        let fileManager = FileManager.default
+        try? fileManager.removeItem(at: url)
+        let folder = url.standardizedFileURL.deletingLastPathComponent()
+        if (try? fileManager.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
+            try? fileManager.removeItem(at: folder)
+        }
     }
 }
