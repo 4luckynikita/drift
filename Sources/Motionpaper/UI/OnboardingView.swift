@@ -21,23 +21,23 @@ struct OnboardingView: View {
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, Color.white.opacity(0.35))
                     .padding(.bottom, 17)
-                Text("Your desktop, in motion.")
+                Text("Live wallpapers for your Mac")
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .tracking(-1.2)
-                Text("Fluid live wallpapers, built for your Mac—not your attention.")
+                Text("Pick a gradient or a video. You can change it any time from the menu bar.")
                     .font(.title3)
                     .foregroundStyle(.white.opacity(0.76))
                     .padding(.top, 8)
 
                 HStack(spacing: 28) {
                     FeatureLabel(
-                        symbol: "display.2", title: "Every display", detail: "Individually cropped. Never stretched.")
+                        symbol: "display.2", title: "Every display", detail: "Each screen gets its own crop and zoom.")
                     FeatureLabel(
-                        symbol: "speaker.slash.fill", title: "Actually silent",
-                        detail: "No audio track. No Now Playing clutter.")
+                        symbol: "speaker.slash.fill", title: "Silent",
+                        detail: "Video sound is muted and stays out of Now Playing.")
                     FeatureLabel(
-                        symbol: "bolt.fill", title: "ProMotion ready",
-                        detail: "Up to your display's native refresh rate.")
+                        symbol: "bolt.fill", title: "Up to 120 Hz",
+                        detail: "Up to your display's refresh rate on Maximum.")
                 }
                 .foregroundStyle(.white)
                 .frame(maxWidth: 680)

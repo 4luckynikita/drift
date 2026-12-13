@@ -5,7 +5,7 @@
 <h1 align="center">Motionpaper</h1>
 
 <p align="center">
-  A fluid, native live-wallpaper app for macOS.
+  Live wallpapers for macOS.
 </p>
 
 <p align="center">
@@ -15,102 +15,68 @@
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-5b5bd6"></a>
 </p>
 
-Motionpaper turns a built-in scene, custom gradient, or local video into a silent, continuously looping desktop wallpaper. It is designed for the details that make a wallpaper utility disappear into the Mac: independent framing on every display, synchronized playback, click-through desktop windows, sensible power behavior, and no surprise appearance in Control Center's **Now Playing** panel.
+Motionpaper plays a moving gradient or one of your videos as the desktop wallpaper. It lives in the menu bar, works across multiple displays, and keeps the video silent and out of Now Playing.
 
-Motionpaper draws in windows just above the desktop, so quitting it leaves your Mac's own wallpaper in place. By default it also sets that wallpaper to a still of the Motionpaper wallpaper, so the lock screen matches; you can turn that off.
+It draws in windows just above the desktop, so quitting it leaves your normal wallpaper in place. By default it also sets that wallpaper to a still frame of the Motionpaper one, so the lock screen matches. You can turn that off.
 
 <p align="center">
-  <img src="docs/images/motionpaper-library.png" width="960" alt="Motionpaper Library showing built-in live wallpapers and playback status">
+  <img src="docs/images/motionpaper-library.png" width="960" alt="Motionpaper Library showing the built-in gradients">
 </p>
 
-## Highlights
+## What it does
 
-- **Native and efficient.** AVFoundation decoding—hardware-accelerated where the codec and Mac support it—and Core Image feed Metal-backed renderers; the same video shown on multiple displays shares one source pipeline.
-- **A real gradient studio.** Start blank or customize any of nine built-in presets, then pick colors and a movement style (Drift, Orbit, or Wander) and tune speed, movement, and each color's strength and softness with a live preview.
-- **Correct on every display.** Each screen gets its own aspect-fill, fit, and focal-point transform. Motionpaper never stretches one giant canvas across the display arrangement.
-- **Silent by design.** Audio tracks are not rendered, media controls are not registered, and wallpaper playback stays out of Now Playing.
-- **Made for macOS desktops.** Wallpaper windows remain below icons and normal apps, ignore input, follow Spaces, and adapt to display hot-plugging and layout changes.
-- **Local and private.** There are no accounts, uploads, ads, analytics, or telemetry. Desktop playback references videos where you keep them; the optional Lock Screen features say what they change before you turn them on.
-- **Power aware.** Playback pauses for sleep and lock, supports reduced-motion preferences, and offers Automatic, Battery Saver, and Maximum profiles.
-- **On the lock screen too.** A still by default, an optional screen saver, and an experimental animated lock screen. See [Lock Screen](#lock-screen).
+There are nine built-in gradients, and you can make your own from one to eight colors with a choice of three movement styles. Videos can be any local MP4, MOV or M4V that macOS can play, including Apple's Aerials once macOS has downloaded them. Each display gets its own crop and zoom, and you can give each display a different wallpaper. Playback pauses when the screens sleep or the Mac locks, and gradients run at 30 fps unless you pick the Maximum energy profile. Nothing leaves your Mac: there are no accounts, uploads or analytics.
 
 ## Requirements
 
-- macOS 14 Sonoma or later
-- Apple silicon recommended; release builds are Universal (`arm64` and `x86_64`)
-
-Built-in scenes and custom gradients need no media file. Video wallpapers require a locally stored movie playable by AVFoundation.
-
-Motionpaper is developed and performance-tested primarily on Apple silicon. Intel support is included, but older Intel GPUs may need the Battery Saver profile for high-resolution sources.
+macOS 14 Sonoma or later. Release builds are Universal, but the app has mostly been tested on Apple silicon; older Intel GPUs may need the Battery Saver profile for high-resolution video.
 
 ## Install
 
-1. Download the newest `.zip` archive and matching `.sha256` file from [GitHub Releases](https://github.com/4luckynikita/motionpaper/releases).
-2. With both downloads in the same directory, verify the archive before expanding it:
+1. Download the newest `.zip` and its `.sha256` file from [Releases](https://github.com/4luckynikita/motionpaper/releases).
+2. Check the download:
 
-```sh
-shasum -a 256 -c Motionpaper-1.1.0-macOS-universal.zip.sha256
-```
+   ```sh
+   shasum -a 256 -c Motionpaper-1.1.0-macOS-universal.zip.sha256
+   ```
 
-3. Expand the ZIP and move `Motionpaper.app` to `/Applications`.
-4. Open Motionpaper and choose a video, or start with the built-in Aurora scene.
+3. Unzip it and move `Motionpaper.app` to `/Applications`.
 
-Motionpaper is distributed directly through GitHub, not through the Mac App Store. The v1.1.0 community binary is ad-hoc signed and **not notarized** because no Apple Developer ID is available to this project yet. After attempting to open it once, use **System Settings → Privacy & Security → Open Anyway**, review the warning, authenticate, and confirm. Never disable Gatekeeper or run quarantine-removal commands; only approve a build downloaded from this repository's Releases page.
+The build is ad-hoc signed and not notarized, since the project has no Apple Developer ID. macOS will block it the first time. Go to **System Settings → Privacy & Security** and choose **Open Anyway**. Only do this for a build you downloaded from this repository.
 
-## Get started
+## Using it
 
-1. Launch Motionpaper. It appears in the menu bar and opens its welcome window on first run.
-2. In Welcome, choose **Choose a Video…** or **Use Aurora**.
-3. Create a gradient from a blank canvas or one of nine presets, or add videos by dropping them into the Library or choosing **Import Video**.
-4. Choose **Set on All Displays**, or unlink displays and assign each one from the Displays view.
-5. Adjust Fill/Fit, focal point, and 100–180% scene zoom independently for each screen if needed.
-6. Use the menu-bar control to pause, resume, quickly switch wallpapers, or open settings.
+Motionpaper opens a welcome window the first time it runs. After that it's in the menu bar, where you can pause, switch wallpapers or open the Library.
 
-Motionpaper advertises MP4, MOV, and M4V files. H.264 and HEVC offer the broadest hardware-decoding support. Other formats may work when macOS reports them as playable. Audio-only, DRM-protected, corrupt, and unsupported files are rejected without replacing the wallpaper already in use.
-
-### Multiple displays
-
-“Same wallpaper on every display” means one synchronized canonical frame with an independent crop for each display. A 16:10 MacBook panel, a 16:9 external monitor, and a portrait display each receive a complete frame fitted to their own bounds. Built-in scenes and videos follow the same rule. You can also unlink displays and assign a different wallpaper to each one.
-
-Display assignments survive rearrangement and reconnection. Linking displays synchronizes wallpaper selection and playback while preserving each monitor's own crop, focal point, and zoom. Newly seen displays inherit the all-display framing; known displays recover their previous settings.
-
-### Custom gradients
-
-Choose **New Gradient** in the Library to start from a blank canvas or any built-in scene. The Color collection includes Aurora, Afterglow, and Moon Tide; the Dark collection adds Obsidian, Graphite, Noir, Moonlight, Ember, and Black Glass. Built-ins are immutable templates: **Customize** creates a separate library item that can be edited, duplicated, renamed, or removed without changing the original.
+In the Library, **New Gradient** starts from a blank canvas or one of the built-ins, and **Import Video** adds a file (or one of Apple's Aerials). You can also drop videos onto the Library. **Set on All Displays** applies a wallpaper everywhere; unlink displays in the Displays view to give each screen its own. Fill/Fit, focal point and zoom are set per display.
 
 <p align="center">
-  <img src="docs/images/motionpaper-dark-collection.png" width="960" alt="Motionpaper Dark collection showing six low-light generative wallpaper presets">
+  <img src="docs/images/motionpaper-gradient-studio.png" width="960" alt="Motionpaper gradient editor with a live preview and color controls">
 </p>
 
-<p align="center">
-  <img src="docs/images/motionpaper-gradient-studio.png" width="960" alt="Motionpaper gradient editor with a live preview, movement styles, and color controls">
-</p>
+The gradient editor keeps your changes in a draft until you press **Save**. Each color has a strength and a softness, and **Shuffle Paths** gives the same colors a new motion. More than six colors works but uses noticeably more power on several displays. A gradient's speed is saved with it. The Speed setting in Settings is a separate multiplier for all live wallpapers.
 
-A gradient is one to eight colors, each with a strength and softness, plus a background, a movement style, speed, movement, and color size. **Shuffle Paths** gives the same colors new motion. Six colors is the practical maximum for battery-friendly multi-display use; seven and eight are available but cost more power. The editor keeps changes in a private draft until **Save** or **Save & Apply**, so moving a slider cannot repeatedly rebuild an active Lock Screen copy.
+### Energy profiles
 
-The saved gradient speed is part of the wallpaper and therefore carries into generated screen-saver and native Lock Screen media. The Speed setting in **Settings** is a desktop-wide multiplier for temporarily speeding up or slowing down all live wallpaper playback.
+- Automatic plays video at its own frame rate and gradients at 30 fps. It pauses when the Mac locks, the screens sleep, or macOS reports serious thermal pressure.
+- Battery Saver caps everything at 30 fps and pauses in Low Power Mode.
+- Maximum renders up to the display's refresh rate (120 Hz on ProMotion screens) and keeps playing under thermal pressure.
 
-### Playback and power
+Motionpaper follows the Reduce Motion setting unless you turn that off in Settings.
 
-- **Automatic** plays videos at their own frame rate and gradients at 30 fps, and pauses when the session is locked, screens are asleep, or macOS reports serious thermal pressure.
-- **Battery Saver** limits rendering to 30 fps and pauses in Low Power Mode.
-- **Maximum** renders up to the active display's refresh rate, including 120 fps sources on ProMotion hardware.
+## Lock screen
 
-Pausing freezes the current frame and stops active decode/render work. Motionpaper also honors the macOS Reduce Motion preference unless you explicitly override it.
+On macOS Tahoe the lock screen shows the system wallpaper behind the clock. Motionpaper has three options, from least to most invasive:
 
-## Lock Screen
+- Still wallpaper (on by default). Sets the system wallpaper to a still frame of yours using public API.
+- Screen saver: a screen saver plug-in that plays your wallpaper when the Mac is idle, and keeps playing behind the password prompt if the screen saver locks the Mac. Install it from the Lock Screen page, then choose **Motionpaper** under **Other** in **System Settings → Wallpaper → Screen Saver**. See [LOCK_SCREEN.md](docs/LOCK_SCREEN.md).
+- Native lock screen (experimental): adds your wallpaper to macOS's own Aerial wallpapers, so the real lock screen animates. This edits private wallpaper files in your user folder. Motionpaper backs them up first, and **Restore** removes only what it added. Tested on macOS 26.5.1 and 26.6.2. When macOS refreshes its Aerial list and drops the entry, Motionpaper notices (it checks once a minute) and adds it back. See [NATIVE_LOCK_SCREEN.md](docs/NATIVE_LOCK_SCREEN.md) for the files involved.
 
-macOS Tahoe goes straight to the lock screen when you press Control–Command–Q, press the power button, or close the lid, and it draws the system wallpaper behind the clock. Motionpaper has three levels, from safest to most experimental:
+None of these touch passwords or the login process. They can't animate the FileVault unlock screen or the login window after a restart.
 
-- **Still wallpaper (on by default).** When you apply a wallpaper, Motionpaper sets the Mac's own wallpaper to a full-resolution still of it with public API, so the lock screen matches your desktop. Turn it off on the Lock Screen page.
-- **Screen saver.** A public `ScreenSaver.framework` plug-in plays the exact wallpaper after your Mac sits idle, and keeps playing behind the password prompt if the saver locks the Mac. Install it from the Lock Screen page, then in **System Settings › Wallpaper › Screen Saver** choose **Custom** and pick **Motionpaper** under **Other**. See [LOCK_SCREEN.md](docs/LOCK_SCREEN.md).
-- **Native lock screen (experimental).** Registers your wallpaper as one of macOS's Aerial wallpapers, so the real lock screen animates on every lock path. It edits private per-user wallpaper files, backs up the originals first, and **Restore** removes only what Motionpaper added. It has been tested on macOS 26.5.1 (25F80) and 26.6.2 (25G83); other Tahoe builds show a warning but can try it. When macOS rebuilds its Aerial catalog (which drops third-party entries), Motionpaper notices within a minute and adds your wallpaper back. See [NATIVE_LOCK_SCREEN.md](docs/NATIVE_LOCK_SCREEN.md) for every file it touches.
+## Building
 
-None of these change passwords or authentication, and none can animate FileVault unlock, cold boot, or the logged-out login window.
-
-## Build from source
-
-You need a current Xcode installation capable of building a macOS 14 deployment target, plus the Xcode command-line tools.
+You need Xcode with the macOS 14 SDK or later.
 
 ```sh
 git clone https://github.com/4luckynikita/motionpaper.git
@@ -119,31 +85,15 @@ make build
 open build/Release/Motionpaper.app
 ```
 
-Useful commands:
+`make test` runs the tests, `make lint` checks formatting, `make verify` builds and checks both architectures, and `make release` builds the release zip. You can also open `Package.swift` in Xcode.
 
-```sh
-make test       # Run the test suite
-make lint       # Check Swift and shell formatting
-make verify     # Build and validate the Universal bundles
-make release    # Assemble the local release artifact
-```
-
-You can also open `Package.swift` directly in Xcode and run the Motionpaper executable. Release assembly remains script-driven so the same path produces both architecture slices and the companion bundle. Local builds use the signing configuration available on your Mac; this repository does not promise notarization or Mac App Store packaging.
-
-## Project notes
+## More
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Lock Screen companion](docs/LOCK_SCREEN.md)
-- [Native Lock Screen integration](docs/NATIVE_LOCK_SCREEN.md)
+- [Screen saver](docs/LOCK_SCREEN.md)
+- [Native lock screen](docs/NATIVE_LOCK_SCREEN.md)
 - [Privacy](docs/PRIVACY.md)
 - [Changelog](CHANGELOG.md)
+- [Contributing](CONTRIBUTING.md) and [security reports](SECURITY.md)
 
-## Contributing and security
-
-Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
-
-Please do not disclose a vulnerability in a public issue. Follow the private reporting process in [SECURITY.md](SECURITY.md).
-
-## License
-
-Motionpaper is available under the [MIT License](LICENSE).
+MIT License.
