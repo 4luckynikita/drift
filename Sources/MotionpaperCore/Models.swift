@@ -34,15 +34,15 @@ public enum ProceduralScene: String, Codable, CaseIterable, Identifiable, Sendab
 
     public var subtitle: String {
         switch self {
-        case .aurora: "Violet light, slowly folding"
-        case .horizon: "A warm horizon after sunset"
-        case .tide: "Deep blue currents in moonlight"
-        case .obsidian: "Soft silver drifting through black"
-        case .graphite: "Cool slate with a brushed-metal glow"
-        case .noir: "High-contrast light in pure monochrome"
-        case .moonlight: "Blue-gray light across a midnight sky"
-        case .ember: "Banked embers moving under charcoal"
-        case .blackGlass: "Ink-black depth with cool reflections"
+        case .aurora: "Purple, blue and pink on near-black"
+        case .horizon: "Red, orange and purple"
+        case .tide: "Blues and teal on near-black"
+        case .obsidian: "Dark gray on black"
+        case .graphite: "Blue-gray on charcoal"
+        case .noir: "Light gray on black"
+        case .moonlight: "Muted blue on navy"
+        case .ember: "Dark red and orange on black"
+        case .blackGlass: "Slate blue on black"
         }
     }
 

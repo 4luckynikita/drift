@@ -106,7 +106,9 @@ struct GradientEditorView: View {
                         .frame(height: 34)
                         .background(.black.opacity(0.62), in: Capsule())
                         .padding(12)
-                        .help("Preview is frozen because Honor Reduce Motion is enabled in Playback")
+                        .help(
+                            "The preview is paused because Reduce Motion is on and \"Pause when Reduce Motion is on\" is enabled in Settings"
+                        )
                 } else {
                     Button {
                         previewIsPaused.toggle()
@@ -610,7 +612,7 @@ private extension ProceduralRGBA {
 private extension ProceduralMotionStyle {
     var summary: String {
         switch self {
-        case .drift: "Each color sways around its own spot. The calmest option."
+        case .drift: "Each color sways around its own spot. This moves the least."
         case .orbit: "The colors circle the screen together, so each one visits every side."
         case .wander: "Each color takes its own path across the screen, crossing the others."
         }
