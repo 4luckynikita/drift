@@ -13,8 +13,8 @@ fi
 export DEVELOPER_DIR="${DEVELOPER_DIRECTORY}"
 
 BUILD_ROOT="${MOTIONPAPER_BUILD_ROOT:-${REPOSITORY_ROOT}/build}"
-APP_PATH="${1:-${MOTIONPAPER_APP_PATH:-${BUILD_ROOT}/Release/Motionpaper.app}}"
-APP_EXECUTABLE="${APP_PATH}/Contents/MacOS/Motionpaper"
+APP_PATH="${1:-${MOTIONPAPER_APP_PATH:-${BUILD_ROOT}/Release/Drift.app}}"
+APP_EXECUTABLE="${APP_PATH}/Contents/MacOS/Drift"
 APP_INFO_PLIST="${APP_PATH}/Contents/Info.plist"
 APP_ICON="${APP_PATH}/Contents/Resources/AppIcon.icns"
 APP_LICENSE="${APP_PATH}/Contents/Resources/LICENSE.txt"
@@ -34,7 +34,7 @@ done
 
 printf 'Verifying app bundle structure…\n'
 /usr/bin/plutil -lint "${APP_INFO_PLIST}"
-[[ "$("${PLIST_BUDDY}" -c 'Print :CFBundleExecutable' "${APP_INFO_PLIST}")" == "Motionpaper" ]]
+[[ "$("${PLIST_BUDDY}" -c 'Print :CFBundleExecutable' "${APP_INFO_PLIST}")" == "Drift" ]]
 EXPECTED_BUNDLE_IDENTIFIER="$("${PLIST_BUDDY}" -c 'Print :CFBundleIdentifier' "${SOURCE_INFO_PLIST}")"
 [[ "$("${PLIST_BUDDY}" -c 'Print :CFBundleIdentifier' "${APP_INFO_PLIST}")" == "${EXPECTED_BUNDLE_IDENTIFIER}" ]]
 [[ "$("${PLIST_BUDDY}" -c 'Print :LSMinimumSystemVersion' "${APP_INFO_PLIST}")" == "14.0" ]]
@@ -94,4 +94,4 @@ else
     printf 'Gatekeeper assessment did not pass (expected for an ad-hoc signed local build).\n'
 fi
 
-printf 'Motionpaper verification passed: %s\n' "${APP_PATH}"
+printf 'Drift verification passed: %s\n' "${APP_PATH}"

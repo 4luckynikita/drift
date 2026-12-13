@@ -10,7 +10,7 @@ final class StudioWindowController: NSWindowController, NSWindowDelegate {
         let root = StudioView(model: model, showOnboarding: showOnboarding)
         let hosting = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Motionpaper"
+        window.title = "Drift"
         window.setContentSize(NSSize(width: 1_080, height: 700))
         window.minSize = NSSize(width: 860, height: 560)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -37,7 +37,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         let root = OnboardingView(model: model, onFinish: onFinish)
         let hosting = NSHostingController(rootView: root)
         let window = NSWindow(contentViewController: hosting)
-        window.title = "Welcome to Motionpaper"
+        window.title = "Welcome to Drift"
         window.setContentSize(NSSize(width: 820, height: 640))
         window.minSize = NSSize(width: 720, height: 560)
         window.styleMask = [.titled, .closable, .resizable, .fullSizeContentView]

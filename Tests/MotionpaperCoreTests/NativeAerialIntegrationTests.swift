@@ -163,7 +163,7 @@ final class NativeAerialIntegrationTests: XCTestCase {
         let category = try XCTUnwrap(
             fixture.dictionary(id: NativeAerialIntegration.categoryIdentifier, in: manifest, key: "categories"))
         XCTAssertEqual(category["representativeAssetID"] as? String, installation.assetID)
-        XCTAssertEqual(category["localizedDescriptionKey"] as? String, "Motionpaper video wallpapers")
+        XCTAssertEqual(category["localizedDescriptionKey"] as? String, "Drift video wallpapers")
         let subcategories = try XCTUnwrap(category["subcategories"] as? [[String: Any]])
         XCTAssertEqual(subcategories.first?["id"] as? String, NativeAerialIntegration.subcategoryIdentifier)
         XCTAssertEqual(subcategories.first?["representativeAssetID"] as? String, installation.assetID)

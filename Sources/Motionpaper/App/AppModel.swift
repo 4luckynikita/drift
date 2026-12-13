@@ -85,7 +85,7 @@ final class AppModel: ObservableObject {
             self.persistenceIsReadOnly = true
             self.notice = AppNotice(
                 kind: .warning,
-                title: "Settings need a newer Motionpaper",
+                title: "Settings need a newer Drift",
                 message:
                     "This version will not overwrite them. Changes made in this session will not be saved. \(error.localizedDescription)"
             )
@@ -96,8 +96,8 @@ final class AppModel: ObservableObject {
                 kind: .warning,
                 title: persistenceIsReadOnly ? "Settings could not be repaired" : "Settings were safely reset",
                 message: persistenceIsReadOnly
-                    ? "Motionpaper will not overwrite the unreadable file. Changes made in this session will not be saved. \(error.localizedDescription)"
-                    : "Motionpaper moved the unreadable settings file aside for diagnostics. \(error.localizedDescription)"
+                    ? "Drift will not overwrite the unreadable file. Changes made in this session will not be saved. \(error.localizedDescription)"
+                    : "Drift moved the unreadable settings file aside for diagnostics. \(error.localizedDescription)"
             )
         }
 
@@ -178,7 +178,7 @@ final class AppModel: ObservableObject {
         guard hasNativeLockScreenWork else { return true }
         notice = AppNotice(
             kind: .warning,
-            title: "Motionpaper is still protecting wallpaper data",
+            title: "Drift is still protecting wallpaper data",
             message:
                 "Quit was canceled because a Lock Screen operation has not reached a safe stopping point. Try again after it finishes."
         )
@@ -195,7 +195,7 @@ final class AppModel: ObservableObject {
     func importUsingPanel(andApply: Bool = false) {
         let panel = NSOpenPanel()
         panel.title = "Choose video wallpapers"
-        panel.message = "Motionpaper uses the video locally and never uploads it."
+        panel.message = "Drift uses the video locally and never uploads it."
         panel.prompt = "Add to Library"
         panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
         panel.allowsMultipleSelection = true
@@ -228,7 +228,7 @@ final class AppModel: ObservableObject {
                 notice = AppNotice(
                     kind: .warning,
                     title: "Aerial not added",
-                    message: "Motionpaper couldn't copy \(aerial.title): \(error.localizedDescription)"
+                    message: "Drift couldn't copy \(aerial.title): \(error.localizedDescription)"
                 )
             }
         }
@@ -240,7 +240,7 @@ final class AppModel: ObservableObject {
                 kind: .warning,
                 title: "Video source is missing",
                 message:
-                    "Motionpaper left the current wallpaper unchanged because it can no longer find the video for \(item.title). Open the Library and use Locate Source to reconnect it."
+                    "Drift left the current wallpaper unchanged because it can no longer find the video for \(item.title). Open the Library and use Locate Source to reconnect it."
             )
             return
         }
@@ -378,7 +378,7 @@ final class AppModel: ObservableObject {
                         kind: .error,
                         title: "Launch at Login did not stay enabled",
                         message:
-                            "macOS did not keep the login item registered. Move Motionpaper to Applications and try again."
+                            "macOS did not keep the login item registered. Move Drift to Applications and try again."
                     )
             }
             persist()
@@ -559,7 +559,7 @@ final class AppModel: ObservableObject {
                     kind: .warning,
                     title: "Companion installed without changing media",
                     message:
-                        "These settings belong to a newer Motionpaper version, so its staged Lock Screen media was left untouched."
+                        "These settings belong to a newer Drift version, so its staged Lock Screen media was left untouched."
                 )
                 return
             }
@@ -590,7 +590,7 @@ final class AppModel: ObservableObject {
             notice = AppNotice(
                 kind: .info,
                 title: "Companion removed",
-                message: "Choose another screen saver in Wallpaper settings if Motionpaper was still selected."
+                message: "Choose another screen saver in Wallpaper settings if Drift was still selected."
             )
             lockScreenManager.openSystemSettings()
         } catch {
@@ -604,7 +604,7 @@ final class AppModel: ObservableObject {
             notice = AppNotice(
                 kind: .error,
                 title: "No wallpaper is selected",
-                message: "Choose a Motionpaper wallpaper before enabling Native Lock Screen."
+                message: "Choose a Drift wallpaper before enabling Native Lock Screen."
             )
             return
         }
@@ -624,7 +624,7 @@ final class AppModel: ObservableObject {
                     kind: .info,
                     title: "Native Lock Screen enabled — experimental",
                     message:
-                        "Motionpaper registered \(item.title) with Tahoe's native wallpaper renderer. No separate Update Native Copy step is required. Please test at least three consecutive lock/unlock cycles with Control–Command–Q, the power/Touch ID button, and lid wake; Restore Previous Wallpaper reverses the integration when the saved nodes remain safe to restore."
+                        "Drift registered \(item.title) with Tahoe's native wallpaper renderer. No separate Update Native Copy step is required. Please test at least three consecutive lock/unlock cycles with Control–Command–Q, the power/Touch ID button, and lid wake; Restore Previous Wallpaper reverses the integration when the saved nodes remain safe to restore."
                 )
                 if self.currentWallpaper != item {
                     self.synchronizeNativeLockScreenIfActive()
@@ -737,7 +737,7 @@ final class AppModel: ObservableObject {
             kind: .warning,
             title: "Approval required for Launch at Login",
             message:
-                "macOS still has Motionpaper disabled, so Launch at Login remains off. Open Login Items and allow Motionpaper, then switch this setting on again.",
+                "macOS still has Drift disabled, so Launch at Login remains off. Open Login Items and allow Drift, then switch this setting on again.",
             action: .openLoginItemsSettings
         )
     }
@@ -874,7 +874,7 @@ final class AppModel: ObservableObject {
                         kind: .info,
                         title: "Screen saver installed",
                         message:
-                            "In the Screen Saver settings that just opened, choose Custom, then pick Motionpaper under Other. Hover over the preview to try it."
+                            "In the Screen Saver settings that just opened, choose Custom, then pick Drift under Other. Hover over the preview to try it."
                     )
                 }
             } catch is CancellationError {
@@ -931,7 +931,7 @@ final class AppModel: ObservableObject {
                     kind: .warning,
                     title: "Native Lock Screen needs attention",
                     message:
-                        "macOS reset its wallpaper list and Motionpaper couldn't add yours back. Try Turn On Again on the Lock Screen page. \(error.localizedDescription)"
+                        "macOS reset its wallpaper list and Drift couldn't add yours back. Try Turn On Again on the Lock Screen page. \(error.localizedDescription)"
                 )
             }
             self.nativeLockSynchronizationTask = nil

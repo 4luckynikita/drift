@@ -15,16 +15,16 @@ final class LockScreenManager: ObservableObject {
 
         var errorDescription: String? {
             switch self {
-            case .companionMissing: "The Motionpaper screen saver is missing from this app build."
+            case .companionMissing: "The Drift screen saver is missing from this app build."
             case .companionNotInstalled:
-                "Install the Motionpaper screen saver companion before starting it."
+                "Install the Drift screen saver companion before starting it."
             case .invalidBundle: "The embedded screen saver failed validation and was not installed."
             case .destinationOccupied:
-                "A screen saver named Motionpaper.saver already exists but was not installed by Motionpaper. It was left untouched."
+                "A screen saver named Motionpaper.saver already exists but was not installed by Drift. It was left untouched."
             case .screenSaverEngineMissing:
                 "The macOS Screen Saver Engine could not be found at its expected system location."
             case .unsafeCompatibilityPath:
-                "Motionpaper found an unexpected item at its compatibility-media path and left it untouched."
+                "Drift found an unexpected item at its compatibility-media path and left it untouched."
             }
         }
     }

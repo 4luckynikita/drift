@@ -72,7 +72,7 @@ struct OnboardingView: View {
                     }
 
                     Toggle(
-                        "Launch Motionpaper at login",
+                        "Launch Drift at login",
                         isOn: Binding(
                             get: { model.state.preferences.launchAtLogin },
                             set: { model.setLaunchAtLogin($0) }
@@ -81,7 +81,7 @@ struct OnboardingView: View {
                     .toggleStyle(.checkbox)
                     .font(.caption)
 
-                    Text("Nothing changes until you choose a wallpaper. Motionpaper stays in your menu bar.")
+                    Text("Nothing changes until you choose a wallpaper. Drift stays in your menu bar.")
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.56))
                 }

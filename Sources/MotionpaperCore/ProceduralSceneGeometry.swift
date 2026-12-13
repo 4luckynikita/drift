@@ -101,7 +101,7 @@ public enum ProceduralMotionStyle: String, Codable, CaseIterable, Identifiable, 
 
     public var name: String {
         switch self {
-        case .drift: "Drift"
+        case .drift: "Sway"
         case .orbit: "Orbit"
         case .wander: "Wander"
         }

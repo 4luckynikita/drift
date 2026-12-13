@@ -20,7 +20,7 @@ CONFIGURATION="${MOTIONPAPER_CONFIGURATION:-release}"
 MINIMUM_MACOS_VERSION="14.0"
 BUILD_ROOT="${MOTIONPAPER_BUILD_ROOT:-${REPOSITORY_ROOT}/build}"
 RELEASE_DIRECTORY="${BUILD_ROOT}/Release"
-APP_PATH="${RELEASE_DIRECTORY}/Motionpaper.app"
+APP_PATH="${RELEASE_DIRECTORY}/Drift.app"
 SCRATCH_ROOT="${REPOSITORY_ROOT}/.build/motionpaper"
 INFO_PLIST_SOURCE="${REPOSITORY_ROOT}/Resources/Info.plist"
 LICENSE_SOURCE="${REPOSITORY_ROOT}/LICENSE"
@@ -39,7 +39,7 @@ for required_path in \
 done
 
 if (( ${#missing_paths[@]} > 0 )); then
-    printf 'Motionpaper build inputs are not ready yet:\n' >&2
+    printf 'Drift build inputs are not ready yet:\n' >&2
     for missing_path in "${missing_paths[@]}"; do
         printf '  - %s\n' "${missing_path}" >&2
     done
@@ -77,14 +77,14 @@ build_architecture() {
     local triple="${architecture}-apple-macosx${MINIMUM_MACOS_VERSION}"
     local scratch_path="${SCRATCH_ROOT}/${architecture}"
 
-    printf 'Building Motionpaper for %s (macOS %s or newer)…\n' "${architecture}" "${MINIMUM_MACOS_VERSION}" >&2
+    printf 'Building Drift for %s (macOS %s or newer)…\n' "${architecture}" "${MINIMUM_MACOS_VERSION}" >&2
     if ! "${SWIFT}" build \
         --package-path "${REPOSITORY_ROOT}" \
         --configuration "${CONFIGURATION}" \
         --triple "${triple}" \
         --scratch-path "${scratch_path}" \
-        --product Motionpaper >&2; then
-        printf 'error: Motionpaper failed to build for %s\n' "${architecture}" >&2
+        --product Drift >&2; then
+        printf 'error: Drift failed to build for %s\n' "${architecture}" >&2
         return 1
     fi
 
@@ -103,8 +103,8 @@ ARM64_BINARY_DIRECTORY="${ARM64_OUTPUT##*$'\n'}"
 X86_64_OUTPUT="$(build_architecture x86_64)"
 X86_64_BINARY_DIRECTORY="${X86_64_OUTPUT##*$'\n'}"
 
-ARM64_BINARY="${ARM64_BINARY_DIRECTORY}/Motionpaper"
-X86_64_BINARY="${X86_64_BINARY_DIRECTORY}/Motionpaper"
+ARM64_BINARY="${ARM64_BINARY_DIRECTORY}/Drift"
+X86_64_BINARY="${X86_64_BINARY_DIRECTORY}/Drift"
 for binary in "${ARM64_BINARY}" "${X86_64_BINARY}"; do
     if [[ ! -x "${binary}" ]]; then
         printf 'error: SwiftPM did not produce %s\n' "${binary}" >&2
@@ -120,7 +120,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-STAGED_APP="${STAGING_DIRECTORY}/Motionpaper.app"
+STAGED_APP="${STAGING_DIRECTORY}/Drift.app"
 CONTENTS_DIRECTORY="${STAGED_APP}/Contents"
 /bin/mkdir -p \
     "${CONTENTS_DIRECTORY}/MacOS" \
@@ -130,8 +130,8 @@ CONTENTS_DIRECTORY="${STAGED_APP}/Contents"
 "${XCRUN}" lipo -create \
     "${ARM64_BINARY}" \
     "${X86_64_BINARY}" \
-    -output "${CONTENTS_DIRECTORY}/MacOS/Motionpaper"
-/bin/chmod 0755 "${CONTENTS_DIRECTORY}/MacOS/Motionpaper"
+    -output "${CONTENTS_DIRECTORY}/MacOS/Drift"
+/bin/chmod 0755 "${CONTENTS_DIRECTORY}/MacOS/Drift"
 
 /bin/cp "${INFO_PLIST_SOURCE}" "${CONTENTS_DIRECTORY}/Info.plist"
 /bin/cp "${LICENSE_SOURCE}" "${CONTENTS_DIRECTORY}/Resources/LICENSE.txt"

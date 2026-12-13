@@ -7,7 +7,7 @@ Bug fixes and focused improvements are welcome. For anything larger, open an iss
 Requires macOS 14 or later and a current Xcode.
 
 ```sh
-make build    # build/Release/Motionpaper.app
+make build    # build/Release/Drift.app
 make test     # unit tests
 make lint     # swift-format and shell syntax
 make verify   # build, then validate both architectures and the screen-saver bundle

@@ -145,7 +145,7 @@ public enum NativeAerialIntegrationError: LocalizedError {
         case .requiredFileMissing(let url):
             "A required native wallpaper file is missing: \(url.path)"
         case .unsafeFile(let url):
-            "Motionpaper refused to modify a non-regular file: \(url.path)"
+            "Drift refused to modify a non-regular file: \(url.path)"
         case .invalidPreparedMedia(let reason):
             "The prepared native-wallpaper media is invalid: \(reason)"
         case .malformedManifest(let reason):
@@ -153,19 +153,19 @@ public enum NativeAerialIntegrationError: LocalizedError {
         case .malformedWallpaperStore(let reason):
             "The native wallpaper store is malformed: \(reason)"
         case .invalidOwnershipMetadata:
-            "Motionpaper's native-wallpaper ownership receipt is invalid. No files were changed."
+            "Drift's native-wallpaper ownership receipt is invalid. No files were changed."
         case .inconsistentBackups:
-            "Motionpaper's native-wallpaper backups are incomplete. No files were changed."
+            "Drift's native-wallpaper backups are incomplete. No files were changed."
         case .operationInProgress:
-            "Another Motionpaper native-wallpaper operation is already in progress."
+            "Another Drift native-wallpaper operation is already in progress."
         case .wallpaperSelectionChanged:
-            "The macOS wallpaper selection changed after Motionpaper activated it. Automatic sync was cancelled."
+            "The macOS wallpaper selection changed after Drift activated it. Automatic sync was cancelled."
         case .mixedWallpaperSelection(let key):
-            "Motionpaper found both its native wallpaper and a newer wallpaper choice inside \(key). To preserve that newer choice, select one normal macOS wallpaper on every display and Space, then retry Restore Previous Wallpaper. No files were changed."
+            "Drift found both its native wallpaper and a newer wallpaper choice inside \(key). To preserve that newer choice, select one normal macOS wallpaper on every display and Space, then retry Restore Previous Wallpaper. No files were changed."
         case .unsafePathConfiguration(let reason):
-            "Motionpaper refused an unsafe native-wallpaper path configuration: \(reason)"
+            "Drift refused an unsafe native-wallpaper path configuration: \(reason)"
         case .ownershipCollision(let description):
-            "Motionpaper found data it cannot prove it owns: \(description)"
+            "Drift found data it cannot prove it owns: \(description)"
         case .rollbackFailed(let operation, let rollback):
             "The native-wallpaper operation failed (\(operation)) and rollback also failed (\(rollback))."
         }
@@ -764,7 +764,7 @@ extension NativeAerialIntegration {
                 !path(source, isWithin: backup)
             else {
                 throw NativeAerialIntegrationError.invalidPreparedMedia(
-                    "prepared media overlaps a native or Motionpaper-owned destination")
+                    "prepared media overlaps a native or Drift-owned destination")
             }
         }
     }
@@ -923,7 +923,7 @@ extension NativeAerialIntegration {
         }
         if let existingCategory = categories.first(where: { $0["id"] as? String == Self.categoryIdentifier }) {
             guard let receipt, entry(existingCategory, belongsTo: receipt) else {
-                throw NativeAerialIntegrationError.ownershipCollision("Motionpaper's reserved Aerial category")
+                throw NativeAerialIntegrationError.ownershipCollision("Drift's reserved Aerial category")
             }
         }
 
@@ -975,7 +975,7 @@ extension NativeAerialIntegration {
                 let subcategories = category["subcategories"] as? [[String: Any]]
             else {
                 throw NativeAerialIntegrationError.ownershipCollision(
-                    "Motionpaper's reserved Aerial category")
+                    "Drift's reserved Aerial category")
             }
             try rejectDuplicateIdentifiers(in: subcategories, kind: "subcategory")
             guard
@@ -985,7 +985,7 @@ extension NativeAerialIntegration {
                 })
             else {
                 throw NativeAerialIntegrationError.ownershipCollision(
-                    "nested data in Motionpaper's reserved Aerial category")
+                    "nested data in Drift's reserved Aerial category")
             }
         }
     }
@@ -1166,8 +1166,8 @@ extension NativeAerialIntegration {
         let categoryIndex = categories.firstIndex { $0["id"] as? String == Self.categoryIdentifier }
         var category = categoryIndex.map { categories[$0] } ?? [:]
         category["id"] = Self.categoryIdentifier
-        category["localizedDescriptionKey"] = "Motionpaper video wallpapers"
-        category["localizedNameKey"] = "Motionpaper"
+        category["localizedDescriptionKey"] = "Drift video wallpapers"
+        category["localizedNameKey"] = "Drift"
         category["motionpaperInstallationID"] = receipt.installationIdentifier
         category["preferredOrder"] = 999
         category["previewImage"] = installedPreviewURL.absoluteURL.absoluteString
@@ -1178,8 +1178,8 @@ extension NativeAerialIntegration {
         let subcategoryIndex = subcategories.firstIndex { $0["id"] as? String == Self.subcategoryIdentifier }
         var subcategory = subcategoryIndex.map { subcategories[$0] } ?? [:]
         subcategory["id"] = Self.subcategoryIdentifier
-        subcategory["localizedDescriptionKey"] = "Motionpaper video wallpapers"
-        subcategory["localizedNameKey"] = "Motionpaper"
+        subcategory["localizedDescriptionKey"] = "Drift video wallpapers"
+        subcategory["localizedNameKey"] = "Drift"
         subcategory["motionpaperInstallationID"] = receipt.installationIdentifier
         subcategory["preferredOrder"] = 999
         subcategory["previewImage"] = installedPreviewURL.absoluteURL.absoluteString

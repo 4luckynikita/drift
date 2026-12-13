@@ -155,7 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         mainMenu.addItem(appItem)
         let appMenu = NSMenu()
         let about = appMenu.addItem(
-            withTitle: "About Motionpaper", action: #selector(showAboutFromMenu), keyEquivalent: "")
+            withTitle: "About Drift", action: #selector(showAboutFromMenu), keyEquivalent: "")
         about.target = self
         appMenu.addItem(.separator())
         let settings = appMenu.addItem(
@@ -163,7 +163,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.target = self
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "Quit Motionpaper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            withTitle: "Quit Drift", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
 
         let fileItem = NSMenuItem()
@@ -174,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         importItem.target = self
         fileMenu.addItem(.separator())
         let openItem = fileMenu.addItem(
-            withTitle: "Open Motionpaper", action: #selector(openStudioFromMenu), keyEquivalent: "0")
+            withTitle: "Open Drift", action: #selector(openStudioFromMenu), keyEquivalent: "0")
         openItem.target = self
         fileItem.submenu = fileMenu
 

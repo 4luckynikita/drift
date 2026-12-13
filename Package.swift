@@ -9,7 +9,7 @@ let package = Package(
     ],
     products: [
         .library(name: "MotionpaperCore", targets: ["MotionpaperCore"]),
-        .executable(name: "Motionpaper", targets: ["Motionpaper"]),
+        .executable(name: "Drift", targets: ["Motionpaper"]),
     ],
     targets: [
         .target(

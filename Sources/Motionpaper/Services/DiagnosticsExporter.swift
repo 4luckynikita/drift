@@ -48,7 +48,7 @@ enum DiagnosticsExporter {
         ].compactMap { $0 }.joined(separator: "\n")
 
         return """
-            Motionpaper Diagnostics
+            Drift Diagnostics
             =======================
             Generated: \(ISO8601DateFormatter().string(from: Date()))
             App version: \(version)
@@ -85,7 +85,7 @@ enum DiagnosticsExporter {
         nativeLockSupported: Bool? = nil
     ) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Motionpaper Diagnostics.txt"
+        panel.nameFieldStringValue = "Drift Diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }

@@ -66,21 +66,21 @@ final class NativeLockScreenManager: ObservableObject {
             case .wallpaperServiceReloadFailed(let name, let status):
                 "macOS did not accept the request to start \(name) after updating the wallpaper files (status \(status)). The owned files remain recoverable; refresh this page before retrying or restoring."
             case .wallpaperServiceInspectionFailed(let status):
-                "Motionpaper could not safely inspect the current user's wallpaper processes (status \(status)). Any owned files remain recoverable; refresh this page before retrying or restoring."
+                "Drift could not safely inspect the current user's wallpaper processes (status \(status)). Any owned files remain recoverable; refresh this page before retrying or restoring."
             case .insufficientDiskSpace(let required, let available):
                 "Native Lock Screen needs about \(Self.formattedBytes(required)) free to prepare and install the wallpaper; this volume currently reports \(Self.formattedBytes(available)). No Apple wallpaper files were changed."
             case .diskSpaceCouldNotBeMeasured:
-                "Motionpaper could not safely measure the free space or existing owned media needed for this operation. No Apple wallpaper files were changed."
+                "Drift could not safely measure the free space or existing owned media needed for this operation. No Apple wallpaper files were changed."
             case .unsafePreparedMediaDirectory:
-                "Motionpaper's native-media working directory is missing a real directory component or passes through a symbolic link. No Apple wallpaper files were changed."
+                "Drift's native-media working directory is missing a real directory component or passes through a symbolic link. No Apple wallpaper files were changed."
             case .sourceIdentityUnavailable:
-                "Motionpaper could not safely identify the selected source video. The existing native wallpaper was not changed. Locate the video in the library, then retry."
+                "Drift could not safely identify the selected source video. The existing native wallpaper was not changed. Locate the video in the library, then retry."
             case .sourceChangedDuringPreparation:
-                "The selected source video changed while Motionpaper was preparing its native copy. The existing native wallpaper was not changed. Wait for the file copy or edit to finish, then retry."
+                "The selected source video changed while Drift was preparing its native copy. The existing native wallpaper was not changed. Wait for the file copy or edit to finish, then retry."
             case .activationCouldNotBeVerified:
-                "macOS did not keep Motionpaper's native wallpaper selection after its wallpaper services reloaded. The files were left recoverable; refresh this page, then re-enable or restore the integration."
+                "macOS did not keep Drift's native wallpaper selection after its wallpaper services reloaded. The files were left recoverable; refresh this page, then re-enable or restore the integration."
             case .restorationCouldNotBeVerified:
-                "Motionpaper removed its owned files, but macOS's restored wallpaper state could not be verified. Refresh this page before trying again."
+                "Drift removed its owned files, but macOS's restored wallpaper state could not be verified. Refresh this page before trying again."
             }
         }
 
@@ -287,7 +287,7 @@ final class NativeLockScreenManager: ObservableObject {
         let sourceFingerprintBeforePreparation = try Self.sourceFingerprint(for: item)
         let activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleSystemSleepDisabled],
-            reason: "Preparing and installing a native Motionpaper wallpaper"
+            reason: "Preparing and installing a native Drift wallpaper"
         )
         defer {
             ProcessInfo.processInfo.endActivity(activity)
@@ -739,7 +739,7 @@ final class NativeLockScreenManager: ObservableObject {
             .components(separatedBy: .controlCharacters)
             .joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "Motionpaper" : String(cleaned.prefix(120))
+        return cleaned.isEmpty ? "Drift" : String(cleaned.prefix(120))
     }
 
     nonisolated private static func sourceFingerprint(for item: WallpaperItem) throws -> String {
