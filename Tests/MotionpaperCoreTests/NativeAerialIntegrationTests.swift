@@ -1329,6 +1329,25 @@ final class NativeAerialIntegrationTests: XCTestCase {
         XCTAssertEqual(try integration.currentInstallation().state, .active)
     }
 
+    func testDeferredUpdateNeverDeletesAModifiedRetiredFile() throws {
+        let fixture = try NativeAerialFixture()
+        defer { fixture.remove() }
+        let integration = NativeAerialIntegration(paths: fixture.paths)
+        let first = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "First", video: "first-video", preview: "first-preview"))
+        _ = try integration.install(
+            fixture.makeAsset(id: UUID(), name: "Second", video: "second-video", preview: "second-preview"),
+            deferringCleanup: true)
+        try Data("someone else's edit".utf8).write(to: first.installedVideoURL)
+
+        XCTAssertThrowsError(try integration.finishInstall()) { error in
+            guard case NativeAerialIntegrationError.ownershipCollision = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: first.installedVideoURL), Data("someone else's edit".utf8))
+    }
+
     func testDeferredRestoreKeepsRecoveryRecordsIfTheAgentBringsTheSelectionBack() throws {
         let fixture = try NativeAerialFixture()
         defer { fixture.remove() }

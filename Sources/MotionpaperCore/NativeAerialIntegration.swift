@@ -578,6 +578,7 @@ extension NativeAerialIntegration {
             return retiredAssetIDs.contains { wallpaperTree(value, references: $0) }
         }
         guard !retiredAssetIsSelected else { throw NativeAerialIntegrationError.wallpaperSelectionChanged }
+        try validateOwnedMedia(receipt)
         try removeSupersededMedia(
             try mediaURLs(for: receipt.pendingCleanup),
             finalizedReceipt: try serializeReceipt(receipt.finalized()))
